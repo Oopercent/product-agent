@@ -1,0 +1,15 @@
+schema_version: 1
+provider_profile: '%AGENT_CONFIG%'
+output: workspace/ingest_audit
+batch_size: 5
+min_questions: 1
+max_questions: 20
+short_min: 5
+short_max: 8
+requests_per_source_batch: 1
+read_chars: 24000
+iteration: null
+# Модель — из профиля services.checker: для codex_cli её задаёт провайдер в servers.yaml,
+# для HTTP — CHECKER_MODEL процесса аудита и ключ из api_key_env.
+# Стоимость без ответа поставщика или явного тарифа не оценивается.
+tariff: null

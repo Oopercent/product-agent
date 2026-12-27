@@ -1,0 +1,97 @@
+# product-agent: конфигурация MCP-серверов, схема 1.
+#
+# Один файл на все серверы (project, checker, web_search); ingest_audit читает
+# ingest-audit.yaml. Путь задаётся переменной AGENT_CONFIG.
+# Include, якоря, псевдонимы, merge-ключи и YAML-теги запрещены. Неизвестные поля —
+# ошибка запуска. Горячей перезагрузки нет: изменения действуют после перезапуска.
+# Секреты здесь не хранятся: только ИМЕНА переменных окружения.
+# Пути могут содержать переменные окружения вида %KNOWLEDGE_ROOT%.
+
+schema_version: 1
+
+storage:
+  root: '%KNOWLEDGE_ROOT%'
+
+providers:
+  routerai:
+    protocol: openai_chat_completions
+    # Серверы добавляют /chat/completions; полный endpoint тоже принимается.
+    url: 'https://routerai.ru/api/v1'
+    api_key_env: ROUTERAI_API_KEY
+  # Codex CLI: модель и уровень усилий задаёт провайдер; AGENT_CHECK_MODEL для него не используется.
+  codex:
+    protocol: codex_cli
+    executable: '%AGENT_CODEX%'
+    model: gpt-6.3-astra
+    reasoning_effort: high
+    codex_home: '%AGENT_CODEX_HOME%'
+    context_window_tokens: 272000
+    effective_context_window_percent: 95
+    materials_limit_tokens: 200000
+
+services:
+  web_search:
+    provider: routerai
+    model: perplexity/sonar-pro-search
+    generation:
+      max_tokens: 8000
+    response_reserve_tokens: 8000
+    timeout_seconds: 180
+    # Включать фильтр только после проверки на шлюзе.
+    # Допустимые имена: search_recency_filter, search_domain_filter, web_search_options.
+    verified_filters: [web_search_options]
+
+  checker:
+    # Лимиты общие для сервера checker и lint внутри project.
+    limits:
+      verify_attempts_per_task: 3
+      lint_script_runs_per_ingest: 3
+    # Настройка запуска выбирает профиль. Лимит включает заключительный запрос.
+    api_model: openai/gpt-6.2-astra
+    api_max_requests: 8
+    provider: codex
+    generation:
+      max_tokens: 32000
+    # Эффективное окно модели: context_window_tokens × effective_context_window_percent.
+    context_tokens: 258400
+    response_reserve_tokens: 32000
+    # Во время ожидания checker и аудит шлют уведомления о ходе работы.
+    timeout_seconds: 1800
+    # Чтение wiki моделью через сервер wiki_ro. false — без инструментов.
+    second_opinion_wiki_tools: true
+    result_verify_wiki_tools: true
+    # Операция codex_consult. false — операция отказывает dependency_unavailable.
+    consult_enabled: true
+
+  project:
+    calculation:
+      timeout_seconds: 300
+      output_limit_bytes: 65536
+    conversion:
+      batch_size: 10
+      timeout_seconds: 180
+      # Не меньше timeout_seconds графики + запас.
+      call_budget_seconds: 600
+      max_graphics_per_file: 400
+      postprocess: true
+      margin_fraction: 0.5
+      margin_min_pages: 10
+      graphics:
+        mode: auto
+        # launch.py выбирает поставщика по AGENT_CHECKS и модель API по профилю checker.
+        provider: codex
+        timeout_seconds: 480
+        model_id: openai/gpt-6.3-astra
+        model_env: ROUTERAI_GRAPHICS_MODEL
+        api_key_env: ROUTERAI_API_KEY
+        batch_size: 3
+        # Ручные повторы пачки с исходом unknown/not_processed (manual_retry=true).
+        max_manual_retries: 3
+        max_long_side_px: 2000
+        max_request_bytes: 8388608
+        repetition_ngram: 3
+        repetition_threshold: 0.65
+        epub_min_width: 160
+        epub_min_height: 120
+        epub_min_pixels: 40000
+      files: {}

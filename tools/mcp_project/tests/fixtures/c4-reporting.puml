@@ -1,0 +1,33 @@
+@startuml
+!pragma layout elk
+!include <C4/C4_Container>
+' Сгенерировано сервером из модели систем; вручную не правится.
+title Карта систем
+AddElementTag("planned", $borderStyle=DashedLine(), $legendText="планируется")
+AddElementTag("retiring", $bgColor="#8c8c8c", $legendText="выводится")
+AddElementTag("unknown", $borderStyle=DottedLine(), $legendText="статус не описан")
+AddRelTag("planned", $lineStyle=DashedLine(), $legendText="планируется")
+AddRelTag("retiring", $lineColor="#8c8c8c", $textColor="#8c8c8c", $legendText="выводится")
+AddRelTag("unknown", $lineStyle=DottedLine(), $legendText="статус не описан")
+AddRelTag("implied", $lineColor="#8c8c8c", $textColor="#8c8c8c", $legendText="подразумевается")
+
+System(e_0101, "Питомник", $tags="unknown")
+System(e_0102, "Склад растений")
+System(e_0103, "Ботанический справочник")
+System(e_0104, "Касса магазина", $tags="unknown")
+System(e_0105, "Теплица", $tags="unknown")
+System(e_0106, "Витрина магазина растений", $tags="unknown")
+
+' потоки: e_0101/seedlings
+Rel(e_0101, e_0102, "Поставки саженцев", $tags="unknown+implied")
+' потоки: e_0102/stock
+Rel(e_0102, e_0106, "Остатки растений", $tags="unknown")
+' потоки: e_0103/varieties
+Rel(e_0103, e_0106, "Карточки сортов", $tags="unknown")
+' потоки: e_0104/pot-prices
+Rel(e_0104, e_0106, "Цены на горшки", $tags="unknown")
+' потоки: e_0105/bloom-dates
+Rel(e_0105, e_0106, "Даты цветения", $tags="planned")
+
+SHOW_LEGEND()
+@enduml

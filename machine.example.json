@@ -1,0 +1,8 @@
+{
+  "KNOWLEDGE_ROOT": "<папка базы>",
+  "AGENT_ROOT": "<папка агента>",
+  "AGENT_CONFIG": "<папка агента>/config/servers.yaml",
+  "AGENT_AUDIT_CONFIG": "<папка агента>/config/ingest-audit.yaml",
+  "AGENT_PYTHON": "<папка Python>/python.exe",
+  "AGENT_CHECKS": "off"
+}

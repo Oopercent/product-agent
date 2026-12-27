@@ -1,0 +1,13 @@
+# Зависимости серверов и расчётов для Python 3.13 под Windows.
+# Установка: <python> -m pip install -r requirements.txt
+fastmcp==4.1.4
+markdown-it-py==4.2.0
+mcp==2.3.0
+httpx==0.28.1
+PyYAML==6.0.3
+pypdf==6.21.4
+python-docx==1.2.0
+openpyxl==3.1.5
+# Для расчётных скриптов задач (calculation_run); серверам не обязательны.
+pandas==3.1.0
+numpy==2.5.4

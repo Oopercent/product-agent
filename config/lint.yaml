@@ -1,0 +1,101 @@
+# Общие правила project и checker. Ревизия скриптового lint: c4-plantuml-v1.
+schema_version: draft-0.2
+page_name_pattern: ^(DEF|CON|ENT|SUM|CMP|SYN)-[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$
+page_kinds:
+  DEF:
+    statuses:
+    - draft
+    - approved
+    - superseded
+  CON:
+    statuses:
+    - draft
+    - superseded
+  ENT:
+    statuses:
+    - draft
+    - superseded
+  SUM:
+    statuses:
+    - draft
+    - superseded
+  CMP:
+    statuses:
+    - draft
+    - superseded
+  SYN:
+    statuses:
+    - draft
+    - superseded
+approvable_kinds:
+- DEF
+overview:
+  filename: overview.md
+  statuses:
+  - draft
+  - superseded
+service_files:
+- index.md
+- graph.json
+- SOURCES.md
+- log.md
+page_metadata:
+  required:
+  - status
+  - sources
+  optional:
+  - aliases
+  required_if_superseded:
+  - superseded_by
+graph:
+  file: graph.json
+  views:
+  - pages
+  - sections
+  - model
+  edge_types:
+  - links
+  - contains
+  - cites
+  - superseded_by
+  - c4_parent
+  - c4_flow
+  - c4_uses
+  check_catalog_consistency: true
+  check_superseded_target: true
+  check_superseded_cycles: true
+ingest:
+  script_runs: 3
+  processed_hash_commit: after_finish
+raw:
+  formats:
+  - md
+  - txt
+  - pdf
+  - docx
+  - xlsx
+  - csv
+  scan_at_session_start: false
+  background_scan: false
+c4:
+  section_heading: Модель C4
+  element_types: [роль, система, контейнер]
+  statuses: [работает, планируется, выводится, прекращена, не описано]
+  methods: [выгрузка, API, файл, вручную, не описано]
+  described: [описан, подразумевается]
+  unknown_value: не описано
+  row_key_pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+  views_dir: c4
+local_diagrams:
+  header_pattern: "^' diagram: (sequence|state|er|class)(; c4: e_[0-9]+)?$"
+  binding_required: [sequence, er]
+  allowed_includes: ["<C4/C4_Context>", "<C4/C4_Container>"]
+  allowed_pragmas: {class: ["!pragma layout elk"]}
+  size_advice:
+    sequence: {participants: 8, messages: 25}
+    state: {states: 12}
+    er: {entities: 10}
+    class: {classes: 10}
+plantuml:
+  jar_sha256: e9bc9e6b2eb715e8c0c929f3dcb5fc1923be13f37599b09c293c66d354e88686
+  timeout_seconds: 30

@@ -1,0 +1,50 @@
+{
+  "mcpServers": {
+    "checker": {
+      "type": "stdio",
+      "command": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "launch.py",
+        "machine.json",
+        "checker"
+      ],
+      "timeout": 2400000
+    },
+    "project": {
+      "type": "stdio",
+      "command": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "launch.py",
+        "machine.json",
+        "project"
+      ]
+    },
+    "web_search": {
+      "type": "stdio",
+      "command": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "launch.py",
+        "machine.json",
+        "web_search"
+      ]
+    },
+    "ingest_audit": {
+      "type": "stdio",
+      "command": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "launch.py",
+        "machine.json",
+        "ingest_audit"
+      ],
+      "timeout": 2400000
+    }
+  }
+}

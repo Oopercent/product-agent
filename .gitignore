@@ -1,0 +1,10 @@
+machine.json
+.claude/settings.local.json
+.agents/skills/
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+/.mcp.json
+/machine.json.*
+/.claude/extensions.json

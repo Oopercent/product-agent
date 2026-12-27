@@ -1,0 +1,39 @@
+{
+  "autoMemoryEnabled": false,
+  "enabledMcpjsonServers": [
+    "checker",
+    "project",
+    "web_search",
+    "ingest_audit"
+  ],
+  "permissions": {
+    "allow": [
+      "mcp__project__calculation_read",
+      "mcp__project__decision_read",
+      "mcp__project__dialog_memory_list",
+      "mcp__project__dialog_memory_read",
+      "mcp__project__handoff_read",
+      "mcp__project__ingest_status",
+      "mcp__project__result_export",
+      "mcp__project__source_read",
+      "mcp__project__source_scan",
+      "mcp__project__task_archive_read",
+      "mcp__project__task_file_read",
+      "mcp__project__task_read",
+      "mcp__project__task_status",
+      "mcp__project__wiki_approval_check",
+      "mcp__project__wiki_graph_read",
+      "mcp__project__wiki_page_list",
+      "mcp__project__wiki_page_read",
+      "mcp__project__wiki_page_search",
+      "mcp__checker__review_read",
+      "mcp__checker__review_status",
+      "mcp__web_search__web_page_excerpt_check",
+      "mcp__web_search__web_page_read",
+      "mcp__web_search__web_record_check",
+      "mcp__web_search__web_record_read"
+    ],
+    "ask": [],
+    "deny": []
+  }
+}
