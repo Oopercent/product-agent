@@ -6,13 +6,10 @@ progressToken клиента) и notifications/message. Модель не выз
 задержкой.
 """
 import asyncio
-import sys
 import time
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from wikicore import checkops as K
 from wikicore import mcpheartbeat as HB
 from wikicore import secondopinion as SO
 from mcp_checker import checker_server as CS
@@ -50,11 +47,11 @@ class HeartbeatTests(unittest.TestCase):
         self.addCleanup(p.stop)
         self.server = CS.build_server(object())
 
-    def test_result_verify_sends_progress_and_log(self):
-        with patch.object(K, "result_verify", slow(0.55)):
+    def test_second_opinion_sends_progress_and_log(self):
+        with patch.object(SO, "second_opinion", slow(0.55)):
             result, progress, logs = asyncio.run(call(
-                self.server, "result_verify",
-                {"task_id": "T-1", "expected_content_sha256": "0" * 64}))
+                self.server, "second_opinion",
+                {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"}))
         self.assertFalse(result.is_error)
         self.assertEqual(result.data, OK)
         self.assertGreaterEqual(len(progress), 3, progress)
@@ -62,29 +59,21 @@ class HeartbeatTests(unittest.TestCase):
         self.assertTrue(all("прошло" in m for _, m in progress))
         self.assertGreaterEqual(len(logs), 3, logs)
 
-    def test_second_opinion_sends_progress(self):
-        with patch.object(SO, "second_opinion", slow(0.35)):
-            result, progress, _ = asyncio.run(call(
-                self.server, "second_opinion",
-                {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"}))
-        self.assertEqual(result.data, OK)
-        self.assertGreaterEqual(len(progress), 2, progress)
-
     def test_without_progress_token_log_still_sent(self):
-        with patch.object(K, "result_verify", slow(0.35)):
+        with patch.object(SO, "second_opinion", slow(0.35)):
             result, progress, logs = asyncio.run(call(
-                self.server, "result_verify",
-                {"task_id": "T-1", "expected_content_sha256": "0" * 64},
+                self.server, "second_opinion",
+                {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"},
                 with_progress=False))
         self.assertEqual(result.data, OK)
         self.assertEqual(progress, [])
         self.assertGreaterEqual(len(logs), 2, logs)
 
     def test_fast_call_sends_nothing(self):
-        with patch.object(K, "result_verify", slow(0.0)):
+        with patch.object(SO, "second_opinion", slow(0.0)):
             result, progress, logs = asyncio.run(call(
-                self.server, "result_verify",
-                {"task_id": "T-1", "expected_content_sha256": "0" * 64}))
+                self.server, "second_opinion",
+                {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"}))
         self.assertEqual(result.data, OK)
         self.assertEqual((progress, logs), ([], []))
 
@@ -92,10 +81,10 @@ class HeartbeatTests(unittest.TestCase):
         def boom(res, *a, **k):
             time.sleep(0.25)
             raise RuntimeError("сбой")
-        with patch.object(K, "result_verify", boom):
+        with patch.object(SO, "second_opinion", boom):
             result, progress, _ = asyncio.run(call(
-                self.server, "result_verify",
-                {"task_id": "T-1", "expected_content_sha256": "0" * 64}))
+                self.server, "second_opinion",
+                {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"}))
         self.assertEqual(result.data["error"]["code"], "operation_incomplete")
         self.assertGreaterEqual(len(progress), 1)
 
@@ -106,8 +95,7 @@ class HeartbeatTests(unittest.TestCase):
                 return {t.name: sorted(t.inputSchema.get("properties", {}))
                         for t in await client.list_tools()}
         s = asyncio.run(schemas())
-        self.assertEqual(s["result_verify"], sorted(["task_id", "expected_content_sha256", "mode",
-                                                     "question", "script_references"]))
+        self.assertEqual(s["review_extend"], ["owner_statement", "scope", "target_id"])
         self.assertEqual(s["second_opinion"], sorted(["task_id", "question", "materials",
                                                       "owner_statement", "retry_receipt",
                                                       "retry_owner_statement"]))

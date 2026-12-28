@@ -198,8 +198,6 @@ class StdioServerTests(unittest.TestCase):
                          sum(r["status"] == "ok" for r in rec))
 
     def test_bounded_stdio_delivers_only_exact_spans(self):
-        from wikicore.verifyevidence import VerifyEvidence
-
         page = "wiki/DEF-0001-klient.md"
         text = "скрыто" + "я🙂" * 20000 + "\tStraße\r\n\nхвост"
         (self.root / page).write_bytes(text.encode())
@@ -235,16 +233,6 @@ class StdioServerTests(unittest.TestCase):
         view = W.journal_view(receipts)
         self.assertEqual(view[0]["pages"][0]["span"], match["span"])
         self.assertNotIn("Straße", json.dumps(view, ensure_ascii=False))
-        package = {"task_card": "", "result_files": [], "calculations": [],
-                   "basis_references": [{"kind": "wiki", "ref": page, "sha256": match["sha256"]}]}
-        evidence = VerifyEvidence(package, frags)
-        def check(excerpt):
-            return evidence.check({"basis_ref": page, "excerpt": excerpt, "location": "вывод"})
-        found = check("\tStraße")
-        self.assertEqual(found["excerpt_check"], "found_in_read")
-        self.assertEqual(found["location"]["read"]["span"], match["span"])
-        for quote in ("скрыто", "хвост", "Straße\r\n", "скрытоStraße"):
-            self.assertEqual(check(quote)["excerpt_check"], "not_found")
 
     def test_foreign_and_broken_receipts(self):
         good = {"attempt_id": "att-1", "seq": 1, "op": "wiki_page_read", "status": "ok",
@@ -370,7 +358,7 @@ providers:
     materials_limit_tokens: 200000
 services:
   checker:
-    limits: {{verify_attempts_per_task: 3, lint_script_runs_per_ingest: 3}}
+    limits: {{lint_script_runs_per_ingest: 3}}
     provider: codex
     generation: {{max_tokens: 32000}}
     context_tokens: 258400

@@ -342,7 +342,7 @@ services:
     timeout_seconds: 180
     verified_filters: []
   checker:
-    limits: {verify_attempts_per_task: 3, lint_script_runs_per_ingest: 3}
+    limits: {lint_script_runs_per_ingest: 3}
   project:
     calculation: {timeout_seconds: 300, output_limit_bytes: 65536}
 '''
@@ -364,7 +364,7 @@ def _test_config(tmp: Path):
     check('cfg root', w.root == tmp)
     c = C.load('checker', p)
     check('cfg checker no profile', c.checker is None and c.checker_problem is not None)
-    check('cfg checker limits', c.project['limits'] == {'verify_attempts_per_task': 3, 'lint_script_runs_per_ingest': 3})
+    check('cfg checker limits', c.project['limits'] == {'lint_script_runs_per_ingest': 3})
     pr = C.load('project', p)
     check('cfg project', pr.project['calculation']['timeout_seconds'] == 300)
     check('calculation uses server Python', pr.project['calculation']['python'] == sys.executable)

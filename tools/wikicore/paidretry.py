@@ -49,18 +49,3 @@ def direct_retry(ctx, st, scope, task_id, presented, permission):
     if receipt(st, scope, task_id, rid) != presented:
         raise OpError("version_conflict", "квитанция повтора не соответствует состоянию", unknown)
     return dict(retry_of=[rid], retry_receipt=presented, retry_owner_statement=permission)
-
-
-def verify_grants(ctx, st, task_id):
-    unknown = unknown_outcomes(st, "verify", task_id)
-    require_idle(ctx, unknown)
-    ids = {u["review_id"] for u in unknown}
-    grants = {r["retry_receipt"]["review_id"]: r["sha256"] for r in st.records
-              if r.get("event") == "extension" and r.get("scope") == "verify"
-              and r.get("target_id") == task_id and r.get("retry_receipt")
-              and r["retry_receipt"]["review_id"] in ids
-              and receipt(st, "verify", task_id, r["retry_receipt"]["review_id"]) == r["retry_receipt"]}
-    if ids - grants.keys():
-        raise OpError("outcome_unknown", "нужны review_status и review_extend для неизвестной "
-                      "попытки", [u for u in unknown if u["review_id"] not in grants])
-    return dict(retry_of=list(grants), retry_extensions=list(grants.values())) if grants else {}

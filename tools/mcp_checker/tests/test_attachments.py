@@ -155,11 +155,6 @@ def tests():
     out = run_lint(root, RULES)
     check("lint presence not content", not out.failed and out.checked["attachments"] == 1
           and ATTACHMENT_LIMITATION in out.limitations, out.findings)
-    ctx = K.CheckerCtx(root, Path("unused"))
-    out = K._verify_scripts(ctx, root, [{"role": "primary"}], {"result.md": page("![[raw/a/seq_base.png|600]]")})
-    check("verify attachment not wiki", not out.failed and out.checked["attachments"] == 1, out.findings)
-    out = K._verify_scripts(ctx, root, [{"role": "primary"}], {"result.md": page("![[missing.png|600]]")})
-    check("verify missing attachment", out.failed and out.findings[0]["check"] == "attachments")
     integration(TMP / "integration")
 
 

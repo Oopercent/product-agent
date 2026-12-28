@@ -177,19 +177,6 @@ def model_sent(st: JournalState, scope: str, target_id: str) -> int:
                and r.get("target_id") == target_id and r.get("review_id") not in not_sent)
 
 
-def attempts_info(st: JournalState, scope: str, target_id: str, base: int = BASE_LIMIT) -> dict:
-    if scope == "ingest":
-        used = script_runs(st, "ingest", target_id)
-        ext = extensions(st, "ingest", target_id)
-        return {"counter": "A (скриптовые запуски lint)", "used": used, "extensions": ext,
-                "allowed": base + ext, "available": max(0, base + ext - used)}
-    used = model_sent(st, "verify", target_id)
-    ext = extensions(st, "verify", target_id)
-    return {"counter": "Vt (отправленные модельные обращения verify)", "used": used,
-            "extensions": ext, "allowed": base + ext,
-            "available": max(0, base + ext - used)}
-
-
 def ingest_budget_nodes(st: JournalState, identity: str, sha256: str) -> set[tuple[str, str]]:
     """Версии одного бюджета; связь симметрична, SHA источников не переписывается."""
     nodes = {(identity, sha256)}
@@ -299,16 +286,6 @@ def review_summary(st: JournalState, review_id: str) -> dict | None:
         "findings": [r for r in recs if r.get("type") == "finding"],
         "marks": [r for r in recs if r.get("type") == "mark"],
     }
-
-
-def latest_verdict(st: JournalState, scope: str, target_id: str, version_key: str,
-                   version: str) -> dict | None:
-    for r in reversed(st.records):
-        if r.get("type") == "verdict" and r.get("scope") == scope \
-                and r.get("target_id") == target_id \
-                and (r.get("versions") or {}).get(version_key) == version:
-            return r
-    return None
 
 
 def unknown_outcomes(st: JournalState, scope: str, target_id: str) -> list[dict]:

@@ -13,16 +13,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-import test_checker as T
-from wikicore import checkops as K
-from wikicore.journal import personal_path
 from wikicore import modelcodex as MC
 from wikicore.config import CodexSettings, ConfigError, ModelService, Provider, load
-from wikicore.errors import run_op
 from wikicore.modelcall import chat, estimate_request_tokens, parse_json_diagnostic
-from wikicore.reviewschema import REVIEW_SCHEMA, review_schema_error
+from wikicore.reviewschema import review_schema_error
 from wikicore.secondopinion import SECOND_OPINION_SCHEMA
-from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
 
 FAKE = r'''
 import json, os, subprocess, sys, time
@@ -71,7 +66,7 @@ for kind, value in SCEN["steps"]:
 sys.exit(SCEN.get("exit", 0))
 '''
 
-GOOD = {"findings": [], "limitations": [], "unverified_parts": []}
+GOOD = {"findings": [], "limitations": []}
 
 
 def ev(kind, **kw):
@@ -153,7 +148,7 @@ class CodexTests(unittest.TestCase):
                                   "rec": str(self.rec)}, encoding="utf-8")
         return [sys.executable, "-B", str(script)]
 
-    def run_chat(self, steps, exit_code=0, svc=None, messages=None, schema=REVIEW_SCHEMA,
+    def run_chat(self, steps, exit_code=0, svc=None, messages=None, schema=SECOND_OPINION_SCHEMA,
                  profile=None):
         cmd = self.fake(steps, exit_code)
         messages = messages or [{"role": "system", "content": "ИНСТРУКЦИЯ"},
@@ -201,7 +196,7 @@ class CodexTests(unittest.TestCase):
         # схема ответа в строгой форме
         schema = rec["schema"]
         self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(set(schema["required"]), {"findings", "limitations", "unverified_parts"})
+        self.assertEqual(set(schema["required"]), {"findings", "limitations"})
         # временная папка попытки удалена
         self.assertFalse(Path(rec["cwd"]).exists())
 
@@ -272,7 +267,7 @@ class CodexTests(unittest.TestCase):
         # JSON без обязательного поля — непригоден по схеме вызывающего
         r = self.run_chat(START + [agent('{"limitations": []}'), DONE])
         obj, _ = parse_json_diagnostic(r.text)
-        self.assertEqual(review_schema_error(obj)["path"], "$.findings")
+        self.assertEqual(review_schema_error(obj, SECOND_OPINION_SCHEMA)["path"], "$.findings")
         # текст только в файле -o: берётся оттуда
         r = self.run_chat(START + [["last", json.dumps(GOOD)], DONE])
         self.assertEqual((r.status, r.diagnostics.get("text_source")),
@@ -280,7 +275,7 @@ class CodexTests(unittest.TestCase):
 
     def test_missing_cli(self):
         with patch.object(MC, "find_codex", return_value=None):
-            r = chat(self.svc(), [{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], output_schema=REVIEW_SCHEMA)
+            r = chat(self.svc(), [{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], output_schema=SECOND_OPINION_SCHEMA)
         self.assertEqual((r.status, r.diagnostics["error_type"]), ("not_sent", "CliNotFound"))
         # явный путь к несуществующему файлу
         cs = CodexSettings("m", "high", str(self.home), 272000, 95, 200000,
@@ -438,16 +433,8 @@ class CodexTests(unittest.TestCase):
             if "items" in s:
                 check(s["items"], path + "[]")
             self.assertNotIn("minLength", s)
-        for schema in (REVIEW_SCHEMA, SECOND_OPINION_SCHEMA, GRADES_SCHEMA):
+        for schema in (SECOND_OPINION_SCHEMA, GRADES_SCHEMA):
             check(MC.strict_output_schema(schema))
-        loc = MC.strict_output_schema(REVIEW_SCHEMA)["properties"]["findings"]["items"]
-        self.assertEqual(loc["properties"]["location"]["type"], "string")
-        # ответ по строгой схеме проходит проверку вызывающего
-        ok = {"findings": [{"category": "grounding", "location": "файл, строка 3",
-                            "basis_ref": "result:result.md", "excerpt": "цитата",
-                            "claim_or_fragment": "c", "basis": "b", "reason": "r",
-                            "consequence": "c"}], "limitations": [], "unverified_parts": []}
-        self.assertIsNone(review_schema_error(ok))
 
     # ------------------------------------------------------------ конфигурация
 
@@ -478,7 +465,7 @@ services:
     timeout_seconds: 180
     verified_filters: []
   checker:
-    limits: {{verify_attempts_per_task: 3, lint_script_runs_per_ingest: 3}}
+    limits: {{lint_script_runs_per_ingest: 3}}
     provider: codex
     generation: {{max_tokens: 32000}}
     context_tokens: 300000
@@ -520,70 +507,6 @@ services:
             st = load_settings(audit)
             self.assertEqual((st.model, st.service.provider.protocol),
                              ("gpt-6.2-astra", "codex_cli"))
-
-
-class VerifyIntegration(unittest.TestCase):
-    """result_verify целиком: намерение → подставной codex → исход и вердикт в журнале."""
-
-    def setUp(self):
-        self.enterContext(patch.object(MC, "verified_cli", return_value=True))
-        self.tmp = tempfile.TemporaryDirectory(prefix="product-agent-codex-verify-")
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        T.make_vault(self.root)
-        self.helper = CodexTests("test_config")
-        self.helper.tmp = self.tmp
-        self.helper.dir = self.root
-        self.helper.home = self.root / "codex_home"
-        self.helper.home.mkdir()
-        (self.helper.home / "auth.json").write_text("{}", encoding="utf-8")
-        self.helper.rec = self.root / "record.json"
-        self.ctx = K.CheckerCtx(self.root, T.RULES, model=self.helper.svc(timeout=3))
-        self.tid = "T-20261107-001"
-        td = self.root / "workspace/tasks" / self.tid
-        td.mkdir(parents=True)
-        p = td / "result.md"
-        p.write_text("# Итог\n\nКраткий результат без чисел.\n", encoding="utf-8", newline="")
-        files = [{"role": "primary", "relative_name": p.name, "sha256": T.sha256_file(p)}]
-        self.sha = content_sha256(files)
-        card = Card("# T\n\n## Цель\nЦель\n\n## Уровень\nL1\n")
-        (td / "task_card.md").write_text(card.with_server(SEC_RESULT, {
-            "files": files, "content_sha256": self.sha, "basis_references": []}),
-            encoding="utf-8", newline="")
-
-    def verify(self, steps, exit_code=0):
-        cmd = self.helper.fake(steps, exit_code)
-        run_op(K.review_extend, self.ctx, "verify", self.tid, "Тестовое разрешение")
-        with patch.object(MC, "find_codex", return_value=cmd):
-            return run_op(K.result_verify, self.ctx, self.tid, self.sha)
-
-    def test_unverified_cli_runs_only_scripts(self):
-        with patch.object(MC, "verified_cli", return_value=False):
-            result = self.verify([])
-        coverage = result["data"]["coverage"]
-        self.assertEqual(coverage["script_checks"]["status"], "passed")
-        self.assertEqual(coverage["model_check"]["request"], "not_sent")
-        self.assertIn("UnverifiedCli", personal_path(self.ctx.journal_path).read_text(encoding="utf-8"))
-        self.assertFalse(self.helper.rec.exists())
-
-    def test_verify_paths(self):
-        r = self.verify(START + [agent(json.dumps(GOOD)), DONE])
-        self.assertEqual(r["data"]["verdict"], "passed", r)
-        self.assertEqual(r["data"]["coverage"]["model_check"]["status"], "completed")
-        journal = personal_path(self.ctx.journal_path).read_text(encoding="utf-8")
-        self.assertIn('"protocol":"codex_cli"', journal.replace(" ", ""))
-        self.assertNotIn("ПАКЕТ", journal)
-        r = self.verify(START + [agent("не JSON"), DONE])
-        check = r["data"]["coverage"]["model_check"]
-        self.assertEqual((check["status"], check["request"]), ("incomplete", "received"))
-        self.assertEqual(r["data"]["verdict"], "passed_with_notes")
-        r = self.verify(START + [ev("item.completed", item={"type": "request_user_input"}),
-                                 agent(json.dumps(GOOD)), DONE])
-        self.assertEqual(r["data"]["coverage"]["model_check"]["diagnostics"]["error_type"],
-                         "RequestUserInput")
-        self.assertEqual(r["data"]["verdict"], "passed_with_notes")
-        r = self.verify(START + [["sleep", 120]])
-        self.assertEqual(T.code(r), "outcome_unknown", r)
 
 
 if __name__ == "__main__":

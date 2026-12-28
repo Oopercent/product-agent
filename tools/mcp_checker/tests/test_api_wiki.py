@@ -4,14 +4,16 @@ import os
 import unittest
 from unittest.mock import patch
 import httpx
-import test_verify_wiki as fixture
+import result_fixture as probe
+import tempfile
+from pathlib import Path
+from wikicore.secondopinion import second_opinion
 from wikicore.config import ModelService, Provider
 from wikicore.errors import run_op
 from wikicore import checkops as K
 from wikicore.apitools import conversation
 from wikicore.modelcodex import WikiRoSpec
 
-probe = fixture.probe
 
 
 def call(name="wiki_page_read", **args):
@@ -19,15 +21,21 @@ def call(name="wiki_page_read", **args):
             "function": {"name": name, "arguments": json.dumps(args or {"page": probe.PAGE})}}]}
 
 
-answer = {"content": json.dumps({"findings": [probe.FINDING], "limitations": [], "unverified_parts": []})}
+answer = {"content": json.dumps({"findings": [dict(type="ошибка", summary=probe.CLAIM,
+          material=probe.PAGE, excerpt=probe.QUOTE)], "limitations": []})}
 
 
 class Api(unittest.TestCase):
     def setUp(self):
-        fixture.VerifyTests.setUp(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.tid, self.sha = probe.setup_case(self.root)
+        self.ctx = K.CheckerCtx(self.root, probe.test_checker.RULES)
+        self.version = probe.sha256_file(self.root / probe.PAGE)
         self.ctx.model = ModelService(Provider("routerai", "openai_chat_completions",
             "https://example.invalid", "TEST_ACCESS"), "demo", {}, 250000, 32000, 50,
-            extra={"api_max_requests": 8, "result_verify_wiki_tools": True})
+            extra={"api_max_requests": 8, "second_opinion_wiki_tools": True})
         env = patch.dict(os.environ, TEST_ACCESS="test")
         env.start()
         self.addCleanup(env.stop)
@@ -44,12 +52,13 @@ class Api(unittest.TestCase):
         return httpx.Response(200, json={"choices": [{"message": message}],
                              "usage": {"prompt_tokens": 40, "completion_tokens": 10, "total_tokens": 50}})
 
-    def verify(self, *messages):
+    def opinion(self, *messages):
         self.responses = list(messages)
-        return run_op(K.result_verify, self.ctx, self.tid, self.sha, "standard", None, None)
+        materials = [dict(kind="result", ref=self.tid, expected_sha256=self.sha)]
+        return run_op(second_opinion, self.ctx, self.tid, "Что проверить?", materials, "Спроси")
 
     def test_journal(self):
-        result = self.verify(call(), answer)
+        result = self.opinion(call(), answer)
         self.assertEqual(len(self.calls), 2, result)
         self.assertEqual(len(self.calls[0]["tools"]), 4)
         self.assertIn(probe.QUOTE, self.calls[1]["messages"][-1]["content"])
@@ -66,17 +75,17 @@ class Api(unittest.TestCase):
         self.assertNotIn('"fragment":', json.dumps(reads))
 
     def test_unknown(self):
-        result = self.verify(call(), None)
+        result = self.opinion(call(), None)
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(result["error"]["code"], "outcome_unknown")
 
     def test_no_retry_after_loss(self):
-        result = self.verify(None, "denied", answer)
+        result = self.opinion(None, "denied", answer)
         self.assertEqual(result["error"]["code"], "outcome_unknown")
         self.assertEqual(len(self.calls), 1)
 
     def test_limits(self):
-        self.verify(*([call()] * 7), answer)
+        self.opinion(*([call()] * 7), answer)
         self.assertEqual(len(self.calls), 8)
         self.assertNotIn("tools", self.calls[-1])
         self.responses = [call(), answer]
@@ -86,7 +95,7 @@ class Api(unittest.TestCase):
         self.assertIn("limit_exceeded", self.calls[-1]["messages"][-2]["content"])
 
     def test_fallback(self):
-        result = self.verify("denied", answer)
+        result = self.opinion("denied", answer)
         self.assertIn("отказал", str(result.get("warnings")), result)
         self.assertNotIn("tools", self.calls[1])
 
@@ -105,7 +114,7 @@ class Api(unittest.TestCase):
             self.assertIn(probe.CLAIM, self.calls[-1]["messages"][1]["content"])
 
     def test_denied(self):
-        self.verify(call(page="../raw/test.md"), call("task_read"), answer)
+        self.opinion(call(page="../raw/test.md"), call("task_read"), answer)
         self.assertIn("error", self.calls[1]["messages"][-1]["content"])
         self.assertIn("unknown_operation", self.calls[2]["messages"][-1]["content"])
 

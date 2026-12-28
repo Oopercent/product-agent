@@ -1,6 +1,6 @@
 """Сервер проверок product-agent (MCP stdio).
 
-Инструменты: wiki_lint_run, result_verify, second_opinion, codex_consult, review_read,
+Инструменты: wiki_lint_run, second_opinion, codex_consult, review_read,
 review_status, review_mark, review_extend, ingest_budget_link.
 Lint при ingest_finish (только скрипты) и после review_correction выполняет тот же код
 checkops внутри процесса project (wikicore/checkerlink.py); агенту ingest_lint_run не
@@ -23,12 +23,8 @@ from wikicore.errors import run_op
 from wikicore.mcpheartbeat import run_with_heartbeat
 
 INSTRUCTIONS = (
-    "Сервер проверок product-agent. Скриптовые проверки, совещательная модельная проверка "
-    "результата и второе мнение; wiki не исправляет. Lint после ingest — только скрипты, "
-    "вердикт passed или failed. Вердикт result_verify: failed при провале скриптов (модель "
-    "тогда не вызывается), passed_with_notes при замечаниях модели или непроверенной "
-    "модельной части, иначе passed. passed не гарантирует истинности. Ошибка обязательной "
-    "проверки — не вердикт. Модельные замечания оценивает владелец (review_mark). При "
+    "Сервер проверок product-agent. Скриптовый lint wiki, второе мнение и консультации. "
+    "Lint после ingest даёт passed или failed. Замечания оценивает владелец (review_mark). При "
     "outcome unknown сначала review_status; платную попытку автоматически не повторять. "
     "second_opinion вызывается только по прямому слову владельца на каждый вызов, всегда в "
     "рамках задачи; оно совещательное: вердикта нет, план не подтверждает, результат не "
@@ -119,22 +115,6 @@ def build_server(ctx: checkops.CheckerCtx):
                                         question, materials, owner_statement, follow_up_of,
                                         retry_receipt, retry_owner_statement)
 
-    @tool("result_verify", "Проверка результата задачи только по запросу владельца. "
-          "Локальные схемы PlantUML: sequence, state, er, class. Кроме разрешённых !include "
-          "допустима одна !pragma layout elk только в class после заголовка. "
-          "expected_content_sha256 — версия комплекта из task_status/result_update. "
-          "mode standard: полный итог, основания, допущения и метод без кода и строк данных; "
-          "script_review: вопрос question и script_references [{path, expected_sha256}] из "
-          "папки задачи, скрипт не исполняется. Сначала скрипты; при их провале модель не "
-          "вызывается. Модельный вызов платный, расходует попытку (лимит на задачу). Пакет "
-          "больше лимита не дробится: модельная часть «не проверено».", PAID)
-    async def result_verify(task_id: str, expected_content_sha256: str, mode: str = "standard",
-                            question: str | None = None,
-                            script_references: list[dict] | None = None) -> dict:
-        return await run_with_heartbeat(run_op, checkops.result_verify, ctx, task_id,
-                                        expected_content_sha256, mode, question,
-                                        script_references)
-
     @tool("review_read", "Прочитать проверку: вердикт, версии, охват (script_checks, "
           "model_check, calculation_reexecuted), ограничения, непроверенные части, замечания "
           "и отметки владельца; для прежних plan_review plan_current и current_plan_sha256 "
@@ -153,10 +133,10 @@ def build_server(ctx: checkops.CheckerCtx):
         return run_op(checkops.review_read, ctx, review_id, finding_id, diagnostics)
 
     @tool("review_status", "Статус проверки после потери ответа: verdict_recorded, "
-          "no_verdict или unknown (исход модельного запроса неизвестен), а также счётчик "
+          "no_verdict или unknown (исход модельного запроса неизвестен), для ingest — счётчик "
           "попыток; для прежних plan_review — plan_current и current_plan_sha256; для второго "
           "мнения и консультации — status (received, incomplete, unknown, not_sent) и актуальность "
-          "материалов. Для живого вызова in_progress, для неизвестной попытки retry_receipt, "
+          "материалов. Для живого вызова in_progress, для их неизвестного исхода retry_receipt, "
           "для записанного ответа review_read. Попытку не расходует.", RO)
     def review_status(review_id: str) -> dict:
         return run_op(checkops.review_status, ctx, review_id)
@@ -177,15 +157,10 @@ def build_server(ctx: checkops.CheckerCtx):
     def ingest_budget_link(ingest_id: str, source_links: list[dict], owner_statement: str) -> dict:
         return run_op(checkops.ingest_budget_link, ctx, ingest_id, source_links, owner_statement)
 
-    @tool("review_extend", "Записать разрешение владельца на дополнительную попытку: scope "
-          "verify (target_id = task_id, лимит result_verify) или ingest (target_id = "
-          "ingest_id, лимит скриптового lint). Продление добавляет одну попытку. "
-          "Для неизвестного verify нужны review_id и retry_receipt из review_status. Для second_opinion "
-          "разрешение на повтор передаётся самой операции.", WR)
-    def review_extend(scope: str, target_id: str, owner_statement: str,
-                      retry_receipt: dict | None = None, review_id: str | None = None) -> dict:
-        return run_op(checkops.review_extend, ctx, scope, target_id, owner_statement,
-                      retry_receipt, review_id)
+    @tool("review_extend", "Разрешение владельца на один дополнительный запуск lint "
+          "после ingest. scope = ingest, target_id = ingest_id.", WR)
+    def review_extend(scope: str, target_id: str, owner_statement: str) -> dict:
+        return run_op(checkops.review_extend, ctx, scope, target_id, owner_statement)
 
     return m
 

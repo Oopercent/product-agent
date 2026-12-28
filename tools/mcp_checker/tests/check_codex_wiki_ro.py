@@ -179,7 +179,7 @@ def local_cli(home, mock):
     svc = ModelService(provider=Provider("codex", "codex_cli", "", "", codex=cs),
                        model=cs.model, generation={}, context_tokens=258400,
                        response_reserve_tokens=32000, timeout_seconds=180,
-                       extra={"result_verify_wiki_tools": True})
+                       extra={"second_opinion_wiki_tools": True})
     with ThreadingHTTPServer(("127.0.0.1", 0), make_handler(mock)) as srv:
         port = srv.server_address[1]
         overrides = ('model_provider="mock"', 'model_providers.mock.name="mock"',

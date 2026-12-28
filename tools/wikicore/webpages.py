@@ -2,7 +2,7 @@
 
 Только чтение хранилища веб-сервера: workspace/web_search/pages и общий _ledger.jsonl.
 Нормализация и поиск выдержки — общая реализация mcp_web_search.web_page (та же, что
-у web_page_excerpt_check), чтобы verify, lint и веб-сервер давали одинаковый ответ.
+у web_page_excerpt_check), чтобы lint и веб-сервер давали одинаковый ответ.
 
 Форма цитаты (.claude/skills/ingest/references/wiki-format.md, «Цитирование»):
     (record_id#n, страница P-…, строка N | стр. PDF N, «выдержка»)

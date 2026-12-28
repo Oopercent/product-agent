@@ -67,7 +67,6 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
              "verdict": "passed_with_notes", "mode": "plan"},
             {"type": "mark", "review_id": "RV-20261101-001", "finding_id": "M1",
              "mark": "correct", "owner_statement": "верно"},
-            # result_verify
             {"type": "attempt", "event": "script_run", "scope": "verify", "target_id": TID,
              "review_id": "RV-20261102-001", "versions": {"content_sha256": self.content_sha},
              "mode": "standard", "result": "passed"},
@@ -121,8 +120,8 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
                          ("plan_review", "passed_with_notes", 1, 1, 0))
         self.assertTrue(plan["materials_current"])
         ver = items["RV-20261102-001"]
-        self.assertEqual((ver["kind"], ver["status"], ver["mode"]),
-                         ("result_verify", "passed", "standard"))
+        self.assertEqual((ver["materials"][0]["kind"], ver["status"], ver["mode"]),
+                         ("result", "passed", "standard"))
         self.assertTrue(ver["materials_current"])
         so = items["RV-20261120-001"]
         self.assertEqual((so["kind"], so["question"], so["status"], so["verdict"]),
@@ -144,7 +143,7 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
                           "комплект", "Принимаю тестовый комплект")
         status = run_op(taskops.task_status, self.ctx, TID)["data"]
         self.assertTrue(status["result"]["accepted_current_version"])
-        self.assertEqual(status["checks"]["verdict_for_current_version"]["verdict"], "passed")
+        self.assertEqual(set(status["checks"]), {"unknown_paid_outcomes"})
         history = self.journal.read_bytes()
         added = run_op(taskops.result_add_attachment, self.ctx, TID,
                        accepted["data"]["card_sha256"], "draft.md")
@@ -152,7 +151,6 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
         status = run_op(taskops.task_status, self.ctx, TID)["data"]
         self.assertNotEqual(status["result"]["content_sha256"], self.content_sha)
         self.assertFalse(status["result"]["accepted_current_version"])
-        self.assertIsNone(status["checks"]["verdict_for_current_version"])
         self.assertEqual(self.card().confirmations[-1], accepted["data"]["acceptance"])
         self.assertEqual(self.journal.read_bytes(), history)
         review = next(r for r in status["reviews"] if r["review_id"] == "RV-20261102-001")
@@ -245,7 +243,7 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
     async def test_mcp_resume_flags_required_consent_reviews_and_unknown_outcomes(self):
         self.write_reviews()
         append(self.journal, parse_journal(self.journal), [{
-            "type": "attempt", "event": "model_send", "scope": "verify", "target_id": TID,
+            "type": "attempt", "event": "model_send", "scope": "consult", "target_id": TID,
             "review_id": "RV-20261120-003", "versions": {"content_sha256": self.content_sha},
             "mode": "standard"}])
         (self.td / "calc_records/C-001").mkdir(parents=True)
@@ -271,9 +269,11 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(reviews), {"RV-20261120-001", "RV-20261120-002", "RV-20261120-003"})
             self.assertEqual(reviews["RV-20261120-001"]["unmarked"], 1)
             self.assertEqual(reviews["RV-20261120-002"]["status"], "unknown")
-            self.assertEqual(data["checks"]["unknown_paid_outcomes"][0]["review_id"],
-                             "RV-20261120-003")
-            self.assertEqual(data["checks"]["verdict_for_current_version"]["verdict"], "passed")
+            expected = {"RV-20261120-002", "RV-20261120-003"}
+            for view in (data, (await call("task_status"))["data"]):
+                self.assertEqual({i["review_id"] for i in view["checks"]["unknown_paid_outcomes"]}, expected)
+            full = (await call("task_read"))["data"]
+            self.assertEqual({i["review_id"] for i in full["reviews"] if i["status"] == "unknown"}, expected)
             self.assertEqual(data["calculations_needing_status"][0]["calculation_id"], "C-001")
             confirmed = await call("task_confirm", expected_plan_sha256=data["plan_sha256"],
                                    scope="План работы", owner_statement="Подтверждаю план")
@@ -281,7 +281,7 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
                                   scope="Публикация", owner_statement="Принимаю комплект")
             self.assertEqual((confirmed["outcome"], accepted["outcome"]), ("completed", "completed"))
             await call("handoff_save", expected_card_sha256=accepted["data"]["card_sha256"],
-                       expected_result_sha256=self.content_sha, purpose="continuation", content="Тест")
+                       expected_result_sha256=self.content_sha, content="Тест")
             fresh = (await call("task_read", mode="resume"))["data"]
             self.assertTrue(fresh["plan_confirmed_current"])
             self.assertTrue(fresh["result"]["accepted_current_version"])

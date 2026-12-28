@@ -176,7 +176,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.ok(T.task_update, self.sha, [{"section": A.DECISIONS, "content": "Как раньше"}])
         self.ok(T.task_update, self.sha, [{"section": A.STATE, "append": "Ещё"}])
         self.assertEqual(self.ok(T.task_status)["card_schema"], 1)
-        self.ok(T.handoff_save, self.sha, "continuation", "Дальше")
+        self.ok(T.handoff_save, self.sha, "Дальше")
         read = self.ok(T.handoff_read)
         self.assertEqual(read["header"]["card_sha256"], self.sha)
         self.assertEqual(read["text"].strip(), "Дальше")
@@ -247,4 +247,3 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

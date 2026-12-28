@@ -44,7 +44,6 @@ services:
   checker:
     # Лимиты общие для сервера checker и lint внутри project.
     limits:
-      verify_attempts_per_task: 3
       lint_script_runs_per_ingest: 3
     # Настройка запуска выбирает профиль. Лимит включает заключительный запрос.
     api_model: openai/gpt-6.2-astra
@@ -59,7 +58,6 @@ services:
     timeout_seconds: 1800
     # Чтение wiki моделью через сервер wiki_ro. false — без инструментов.
     second_opinion_wiki_tools: true
-    result_verify_wiki_tools: true
     # Операция codex_consult. false — операция отказывает dependency_unavailable.
     consult_enabled: true
 

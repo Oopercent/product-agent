@@ -163,7 +163,7 @@ def parse_json_diagnostic(text: str) -> tuple[dict | None, dict]:
     if not isinstance(v, dict):
         from .reviewschema import review_schema_error
         return None, {"stage": "schema_validation", "error_type": "ExpectedObject",
-                      "schema_error": review_schema_error(v)}
+                      "schema_error": review_schema_error(v, {"type": "object"})}
     return v, {"stage": "json_parsed"}
 
 

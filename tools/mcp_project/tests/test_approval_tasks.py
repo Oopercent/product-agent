@@ -427,7 +427,7 @@ def task_checks(ctx, root):
           str(st["calculations"]))
     check("status plan confirmed", any(c["kind"] == "plan" and c["current"]
                                        for c in st["confirmations"]), str(st["confirmations"]))
-    check("status checks", st["checks"].get("verdict_for_current_version") is None, str(st))
+    check("status checks", set(st["checks"]) == {"unknown_paid_outcomes"}, str(st))
 
     card_path = root / f"workspace/tasks/{tid}/task_card.md"
     original_card = card_path.read_bytes()
@@ -488,13 +488,11 @@ def task_checks(ctx, root):
 
     # handoff
     card_sha = op(T.task_read, ctx, tid)["data"]["card_sha256"]
-    r = op(T.handoff_save, ctx, tid, card_sha, "other", "x")
-    check("handoff purpose", code(r) == "invalid_argument")
-    r = op(T.handoff_save, ctx, tid, card_sha, "continuation",
+    r = op(T.handoff_save, ctx, tid, card_sha,
            "## Состояние\n\nОтчёт опубликован.\n\n## Следующий шаг\n\ningest_begin.\n", csha)
     check("handoff save", r["outcome"] == "completed", str(r))
     hsha = r["data"]["sha256"]
-    r = op(T.handoff_save, ctx, tid, card_sha, "continuation", "новый")
+    r = op(T.handoff_save, ctx, tid, card_sha, "новый")
     check("handoff exists needs sha", code(r) == "already_exists")
     r = op(T.handoff_read, ctx, tid)
     check("handoff read", r["data"]["sha256"] == hsha and

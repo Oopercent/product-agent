@@ -16,7 +16,7 @@ incomplete, unknown (not_sent — запрос не ушёл). Выдержку 
 Журнал workspace/verdicts_personal/journal.jsonl (scope=second_opinion, target_id=task_id):
 attempt/model_send (вопрос, owner_statement, материалы с версиями, модель, версия
 шаблона, хэш пакета) → attempt/model_outcome → finding … → opinion (итог). Полный
-пакет и полный ответ не хранятся. Лимит result_verify (scope=verify) не затрагивается.
+пакет и полный ответ не хранятся.
 
 task_reviews(root, st, task_id) — список проверок задачи для task_read/task_status
 сервера проекта: только чтение журнала, вне хэшей карточки.
@@ -649,7 +649,7 @@ def _finding_counts(summary) -> dict:
 
 
 def task_reviews(root: Path, st, task_id: str) -> list[dict]:
-    """Проверки задачи из журнала: вторые мнения, консультации, result_verify, прежние
+    """Проверки задачи из журнала: вторые мнения, консультации, архивные записи, прежние
     plan_review."""
     from .consult import SCOPE as CONSULT_SCOPE, task_review_item
     order, seen = [], set()

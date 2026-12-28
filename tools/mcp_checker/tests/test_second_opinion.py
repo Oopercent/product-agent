@@ -13,7 +13,7 @@ from wikicore import checkops as K
 from wikicore.journal import personal_path
 from wikicore import secondopinion as S, taskops
 from wikicore.errors import run_op
-from wikicore.journal import attempts_info, parse_journal
+from wikicore.journal import parse_journal
 from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
 
 STATEMENT = "Запроси второе мнение по плану"
@@ -127,10 +127,8 @@ class SecondOpinionTests(unittest.TestCase):
         self.assertIn("проверяемый материал", msgs[0]["content"])
         self.assertIn("недостаточно данных", msgs[0]["content"])
         self.assertNotIn("найди хотя бы", msgs[0]["content"].lower())
-        # карточка не меняется, лимит verify не расходуется
         self.assertEqual(self.card.read_bytes(), before)
         st = parse_journal(self.ctx.journal_path)
-        self.assertEqual(attempts_info(st, "verify", self.tid)["used"], 0)
         recs = [x for x in st.records if x.get("review_id") == r["data"]["review_id"]]
         self.assertEqual([x.get("event") or x["type"] for x in recs],
                          ["model_send", "model_outcome", "opinion"])

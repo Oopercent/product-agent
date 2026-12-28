@@ -23,8 +23,7 @@ class HandoffSections(unittest.IsolatedAsyncioTestCase):
         self.client = await self.enterAsyncContext(Client(build_server(ctx)))
         card = await self.data("task_create", title="Передача", card="## Уровень\nL1")
         self.tid = card["task_id"]
-        self.args = dict(task_id=self.tid, expected_card_sha256=card["card_sha256"],
-                         purpose="continuation")
+        self.args = dict(task_id=self.tid, expected_card_sha256=card["card_sha256"])
         self.path = ctx.vault.tasks / self.tid / "handoff.md"
 
     async def call(self, operation, **args):
@@ -64,9 +63,9 @@ class HandoffSections(unittest.IsolatedAsyncioTestCase):
         read = await self.data("handoff_read", task_id=self.tid)
         expected = body.replace("Старый текст", "Строка один\nСтрока два🙂")
         edited = await self.save(expected_handoff_sha256=read["sha256"], section="Следующий шаг",
-                                 new_text="Строка один\nСтрока два🙂", purpose="review")
+                                 new_text="Строка один\nСтрока два🙂")
         self.assertTrue(edited["replaced"])
-        self.assertEqual(edited["header"]["purpose"], "review")
+        self.assertNotIn("purpose", edited["header"])
         self.assertEqual(edited["sha256"], hashlib.sha256(self.path.read_bytes()).hexdigest())
         self.assertEqual(self.body(), expected.encode())
         after = await self.data("handoff_read", task_id=self.tid)

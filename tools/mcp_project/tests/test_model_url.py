@@ -20,7 +20,7 @@ def check(directory):
     shared = raw["providers"]["routerai"]["url"]
     checker = raw["services"]["checker"]
     checker.update(provider="routerai", second_opinion_wiki_tools=False,
-                   result_verify_wiki_tools=False, consult_enabled=False)
+                   consult_enabled=False)
     graphics = raw["services"]["project"]["conversion"]["graphics"]
     graphics.pop("provider", None)
     graphics.pop("timeout_seconds", None)

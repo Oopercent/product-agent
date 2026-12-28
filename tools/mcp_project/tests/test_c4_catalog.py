@@ -13,7 +13,6 @@ from wikicore.errors import run_op
 from wikicore.fsutil import sha256_file
 from wikicore.lintcheck import run_lint
 from wikicore.project_base import Ctx
-from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
 
 HERE = Path(__file__).resolve().parent
 RULES = vault_rules()
@@ -336,9 +335,6 @@ class Acceptance(unittest.TestCase):
                                    if f["check"] == "plantuml"], expected)
         for review in (finish["data"]["lint"], manual["data"]):
             compare(run_op(checkops.review_read, self.checker, review["review_id"])["data"]["findings"])
-        scripts = checkops._verify_scripts(self.checker, self.root / "workspace/tasks",
-                                           [{"role": "primary"}], {"result.md": source})
-        compare(scripts.findings)
 
     def test_class_diagrams(self):
         header = "' diagram: class"
@@ -368,7 +364,7 @@ class Acceptance(unittest.TestCase):
             ("' diagram: class", elk * 2 + "class A", error),
         ])
 
-    def test_local_and_result(self):
+    def test_local_diagrams(self):
         def diagram(header, body):
             return "~~~plantuml\n@startuml\n" + header + "\n" + body + "\n@enduml\n~~~\n"
         model = {"nodes": [{"key": "e_0002", "name": "A"}]}
@@ -393,21 +389,7 @@ class Acceptance(unittest.TestCase):
             self.assertEqual(manual["data"]["verdict"], "failed")
             findings = run_op(checkops.review_read, self.checker, manual["data"]["review_id"])["data"]["findings"]
             self.assertTrue(any(f.get("check") == "plantuml" for f in findings))
-        tid = "T-20261205-001"
-        folder = self.root / "workspace/tasks" / tid
-        folder.mkdir()
-        (folder / "result.md").write_bytes(cases[2][0].encode())
-        files = [{"role": "primary", "relative_name": "result.md", "sha256": sha256_file(folder / "result.md")}]
-        sha = content_sha256(files)
-        card = Card("# " + tid + "\n\n## Цель\n\nПроверить.\n\n## Уровень\n\nL1\n")
-        (folder / "task_card.md").write_bytes(card.with_server(SEC_RESULT, {
-            "files": files, "content_sha256": sha, "basis_references": []}).encode())
-        r = run_op(checkops.result_verify, self.checker, tid, sha)
-        self.assertEqual(r["data"]["verdict"], "failed", r)
-        findings = run_op(checkops.review_read, self.checker, r["data"]["review_id"])["data"]["findings"]
-        self.assertIn("plantuml", [f.get("check") for f in findings])
 
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-

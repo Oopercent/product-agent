@@ -1,28 +1,5 @@
-"""Единый контракт отчёта checker и диагностика без значений из ответа."""
+"""Сверка ответа модели со схемой и диагностика без значений из ответа."""
 from __future__ import annotations
-
-import json
-
-CATEGORIES = ("grounding", "method", "criteria", "script")
-REVIEW_SCHEMA = {
-    "type": "object",
-    "required": ["findings"],
-    "properties": {
-        "findings": {"type": "array", "items": {
-            "type": "object",
-            "required": ["category", "location", "claim_or_fragment", "basis", "reason",
-                         "consequence", "basis_ref", "excerpt"],
-            "properties": {
-                "category": {"type": "string", "enum": list(CATEGORIES)},
-                "location": {"type": "string"},
-                "claim_or_fragment": {"type": "string"},
-                "basis": {"type": "string"},
-                "basis_ref": {"type": "string"},
-                "excerpt": {"type": "string"},
-                "reason": {"type": "string"},
-                "consequence": {"type": "string"}}}},
-        "limitations": {"type": "array", "items": {"type": "string"}},
-        "unverified_parts": {"type": "array", "items": {"type": "string"}}}}
 
 
 def json_type(value):
@@ -41,11 +18,7 @@ def json_type(value):
     return "other"
 
 
-# Схема второго мнения — wikicore/secondopinion.py (SECOND_OPINION_SCHEMA); схема
-# прежнего plan_review удалена вместе с операцией, его записи журнала читаются как есть.
-
-
-def review_schema_error(obj, schema=None):
+def review_schema_error(obj, schema):
     """Первое нарушение: путь только из схемы/индексов, без значений и чужих ключей.
 
     Дополнительные поля запрещены только при явном additionalProperties=false.
@@ -82,15 +55,4 @@ def review_schema_error(obj, schema=None):
                 if error:
                     return error
         return None
-    return walk(obj, REVIEW_SCHEMA if schema is None else schema, "$")
-
-
-REVIEW_FORMAT = (
-    " Ответ — ровно один JSON-объект без пояснений и Markdown, по JSON Schema: "
-    + json.dumps(REVIEW_SCHEMA, ensure_ascii=False, separators=(",", ":"))
-    + ". Все текстовые поля замечания — строки, даже если основание отсутствует. "
-    "category — одно значение enum, не строка с перечислением вариантов. "
-    "location — строка с местом в результате. basis_ref — ссылка на материал, excerpt — дословная выдержка; при отсутствии укажи пустую строку. "
-    "limitations и unverified_parts — массивы строк, не объектов; если пусто — []. "
-    "Без замечаний верни {\"findings\":[],\"limitations\":[],\"unverified_parts\":[]}."
-)
+    return walk(obj, schema, "$")

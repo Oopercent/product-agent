@@ -61,7 +61,6 @@ TEXT_SUFFIXES = {".md", ".txt", ".csv", ".tsv", ".py", ".json", ".jsonl", ".yaml
                  ".sql", ".r", ".log", ".html", ".xml"}
 REF_KINDS = ("calc", "source", "wiki", "web", "decision", "assumption", "task_file")
 SECRET_NAME_RE = re.compile(r"(?i)(api_?key|token|secret|password|passwd|credential)")
-HANDOFF_PURPOSES = ("continuation", "review")
 PY_FLAGS = ("-I", "-B", "-X", "utf8")  # -I игнорирует PYTHON*; кодировка задаётся -X utf8
 CALC_NOTE = ("процесс исполняется с правами пользователя; сеть и файловая система вне "
              "временной папки ему не закрыты")
@@ -691,12 +690,12 @@ def _handoff_info(d: Path, card: Card, cur: dict | None) -> dict | None:
         stale.append("card")
     if hdr.get("content_sha256") != (cur or {}).get("content_sha256"):
         stale.append("result")
-    return {"sha256": sha256_bytes(data), "purpose": hdr.get("purpose"),
+    return {"sha256": sha256_bytes(data),
             "saved_at": hdr.get("saved_at"), "versions_changed_since": stale}
 
 
-def _status_reviews(res, ctx, task_id, cur) -> dict:
-    from .journal import attempts_info, latest_verdict, unknown_outcomes
+def _status_reviews(res, ctx, task_id) -> dict:
+    from .journal import unknown_outcomes
     try:
         st = ctx.journal()
     except OSError as e:
@@ -706,14 +705,9 @@ def _status_reviews(res, ctx, task_id, cur) -> dict:
     if not st.ok:
         checks = {"problem": "журнал проверок повреждён", "details": st.problems[:5]}
     else:
-        info = attempts_info(st, "verify", task_id)
-        checks = {"verify_model_requests_used": info["used"],
-                  "verify_extensions": info["extensions"],
-                  "unknown_paid_outcomes": unknown_outcomes(st, "verify", task_id)}
-        if cur:
-            v = latest_verdict(st, "verify", task_id, "content_sha256", cur["content_sha256"])
-            checks["verdict_for_current_version"] = None if v is None else {
-                "review_id": v.get("review_id"), "verdict": v.get("verdict")}
+        checks = {"unknown_paid_outcomes": [
+            item for scope in ("second_opinion", "consult")
+            for item in unknown_outcomes(st, scope, task_id)]}
     return {"checks": checks, **_reviews_view(res, ctx, task_id, journal=st)}
 
 
@@ -731,7 +725,7 @@ def _task_state(res, ctx, task_id, p, card, *, resume=False):
         res.warn("подтвердите план заново: прежние подтверждения не актуальны для "
                  "текущего хэша и схемы")
     data = {"confirmations": confirmations, "handoff": _handoff_info(p.parent, card, cur),
-            **_status_reviews(res, ctx, task_id, cur)}
+            **_status_reviews(res, ctx, task_id)}
     if not resume:
         return data, cur
 
@@ -965,7 +959,7 @@ def task_file_replace(res, ctx, task_id, relative_path, expected_sha256, content
 def _result_file_warning(card: Card, rel: str) -> str | None:
     if any(f.get("relative_name") == rel for f in (card.result.get("files") or [])):
         return ("файл входит в зафиксированный комплект: версия комплекта изменилась, "
-                "прежние принятие и verify её не подтверждают; нужен result_update")
+                "прежнее принятие её не подтверждает; нужен result_update")
     return None
 
 
@@ -1579,7 +1573,7 @@ def _write_result_locked(res, ctx, task_id, p, card, files, refs, warns):
     for w in warns:
         res.warn(w)
     if old.get("content_sha256") and old["content_sha256"] != csha:
-        res.warn("версия комплекта изменилась: прежние принятие и verify её не подтверждают")
+        res.warn("версия комплекта изменилась: прежнее принятие её не подтверждает")
 
 
 def result_update(res, ctx, task_id, expected_card_sha256, primary_file, attachments=None,
@@ -1982,11 +1976,9 @@ def _replace_handoff_section(saved: bytes, task_id: str, section: str, new_text:
     return updated
 
 
-def handoff_save(res, ctx, task_id, expected_card_sha256, purpose, content=None,
+def handoff_save(res, ctx, task_id, expected_card_sha256, content=None,
                  expected_result_sha256=None, expected_handoff_sha256=None,
                  section=None, new_text=None):
-    if purpose not in HANDOFF_PURPOSES:
-        raise OpError("invalid_argument", f"purpose: {HANDOFF_PURPOSES}")
     partial = section is not None or new_text is not None
     if partial:
         if content is not None or expected_handoff_sha256 is None:
@@ -2035,7 +2027,7 @@ def handoff_save(res, ctx, task_id, expected_card_sha256, purpose, content=None,
             raise OpError("not_found", "handoff отсутствует, а expected_handoff_sha256 задан")
         body = (_replace_handoff_section(saved, task_id, section, new_text) if partial
                 else content.strip("\n") + "\n")
-        hdr = {"task_id": task_id, "purpose": purpose, "saved_at": utc_now_iso(),
+        hdr = {"task_id": task_id, "saved_at": utc_now_iso(),
                "card_sha256": card.sha256, "plan_sha256": card.plan_sha256,
                "level": card.level, "content_sha256": csha,
                "placement_sha256": (card.result or {}).get("placement_sha256"),
@@ -2157,7 +2149,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
           "число записей журнала задачи journal_count, карточку "
           "и актуальность подтверждений, комплект и "
           "размещения, calc_records, рабочие файлы, handoff, журнал проверок (неизвестные "
-          "платные исходы verify, вердикт для текущей версии), reviews — список проверок "
+          "платные исходы второго мнения и консультаций), reviews — список проверок "
           "задачи как в task_read, ingest с этим task_id. Ничего не пишет.", RO)
     def task_status_tool(task_id: str) -> dict:
         return run_op(task_status, ctx, task_id)
@@ -2229,7 +2221,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
           "decision|assumption|task_file, ref, ...}]. Загруженная страница: kind=web, "
           "ref=record_id#n, record_sha256, page_id, page_sha256 (bytes_sha256 исходника); "
           "сервер сверяет страницу, хэши и связь с record_id#n. Сервер считает content_sha256; новая "
-          "версия не наследует прежнее принятие и verify. Для kind=wiki в карточке сохраняется "
+          "версия не наследует прежнее принятие. Для kind=wiki в карточке сохраняется "
           "approval_check. Сервер предупреждает при объёме текстового primary свыше 15 000 "
           "знаков или при невозможности подсчёта.", WR)
     def result_update_tool(task_id: str, expected_card_sha256: str, primary_file: str,
@@ -2240,7 +2232,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
     @tool("result_add_attachment", "Добавить один файл задачи к зарегистрированному комплекту. "
           "Передайте версию карточки и путь attachment. Сервер сверяет прежние файлы и основания, "
           "сохраняет их реквизиты и возвращает версию нового состава. При конфликте запись "
-          "отклоняется. Принятие и verify прежнего состава остаются при своей версии.", WR)
+          "отклоняется. Принятие прежнего состава остаётся при своей версии.", WR)
     def result_add_attachment_tool(task_id: str, expected_card_sha256: str, attachment: str) -> dict:
         return run_op(result_add_attachment, ctx, task_id, expected_card_sha256, attachment)
 
@@ -2290,14 +2282,14 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
     def handoff_read_tool(task_id: str) -> dict:
         return run_op(handoff_read, ctx, task_id)
 
-    @tool("handoff_save", "Сохранить handoff по необходимости переноса: purpose continuation "
-          "или review. Передайте content для полного сохранения либо section (точный текст "
+    @tool("handoff_save", "Сохранить handoff для продолжения работы. "
+          "Передайте content для полного сохранения либо section (точный текст "
           "уникального заголовка уровня 2–6 без разметки уровня) и new_text (текст до "
           "следующего заголовка, без самого заголовка). При замене обязателен "
           "expected_handoff_sha256 из чтения. Сервер формирует заголовок версий.", WR)
-    def handoff_save_tool(task_id: str, expected_card_sha256: str, purpose: str, content: str | None = None,
+    def handoff_save_tool(task_id: str, expected_card_sha256: str, content: str | None = None,
                           expected_result_sha256: str | None = None,
                           expected_handoff_sha256: str | None = None,
                           section: str | None = None, new_text: str | None = None) -> dict:
-        return run_op(handoff_save, ctx, task_id, expected_card_sha256, purpose, content,
+        return run_op(handoff_save, ctx, task_id, expected_card_sha256, content,
                       expected_result_sha256, expected_handoff_sha256, section, new_text)

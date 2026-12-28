@@ -275,8 +275,8 @@ WEB_KEYS = {"provider", "model", "generation", "context_tokens",
             "response_reserve_tokens", "timeout_seconds", "verified_filters"}
 CHECKER_KEYS = {"api_model", "api_max_requests", "provider", "generation", "context_tokens",
                 "response_reserve_tokens", "timeout_seconds", "limits",
-                "second_opinion_wiki_tools", "result_verify_wiki_tools", "consult_enabled"}
-CHECKER_LIMITS = {"verify_attempts_per_task", "lint_script_runs_per_ingest"}
+                "second_opinion_wiki_tools", "consult_enabled"}
+CHECKER_LIMITS = {"lint_script_runs_per_ingest"}
 PROJECT_KEYS = {"calculation"}
 CALC_KEYS = {"timeout_seconds", "output_limit_bytes"}
 KNOWN_FILTERS = {"search_recency_filter", "search_domain_filter", "web_search_options"}
@@ -408,6 +408,16 @@ def load(service: str, path: Path | None = None) -> Config:
     services = raw["services"]
     if not isinstance(services, dict):
         raise ConfigError("services: ожидался словарь")
+    checker = services.get("checker")
+    if isinstance(checker, dict):
+        limits = checker.get("limits")
+        obsolete = []
+        if "result_verify_wiki_tools" in checker:
+            obsolete.append("services.checker.result_verify_wiki_tools")
+        if isinstance(limits, dict) and "verify_attempts_per_task" in limits:
+            obsolete.append("services.checker.limits.verify_attempts_per_task")
+        if obsolete:
+            raise ConfigError("Удалите из конфигурации строки с параметрами: " + ", ".join(obsolete))
     unknown = set(services) - {"web_search", "checker", "project"}
     if unknown:
         raise ConfigError(f"services: неподдерживаемые разделы {sorted(unknown)}")
@@ -458,14 +468,14 @@ def load(service: str, path: Path | None = None) -> Config:
             if common["context_tokens"] is None:
                 raise ConfigError("services.checker.context_tokens: лимит контекста не задан")
             enabled_wiki_tools = {}
-            for name in ("second_opinion_wiki_tools", "result_verify_wiki_tools"):
-                value = d.get(name, False)
-                if not isinstance(value, bool):
-                    raise ConfigError(f"services.checker.{name}: true или false")
-                if value and common["provider"].codex is None and not os.getenv("AGENT_CHECKS"):
-                    raise ConfigError(f"services.checker.{name}: только для провайдера codex_cli")
-                if value:
-                    enabled_wiki_tools[name] = True
+            name = "second_opinion_wiki_tools"
+            value = d.get(name, False)
+            if not isinstance(value, bool):
+                raise ConfigError(f"services.checker.{name}: true или false")
+            if value and common["provider"].codex is None and not os.getenv("AGENT_CHECKS"):
+                raise ConfigError(f"services.checker.{name}: только для провайдера codex_cli")
+            if value:
+                enabled_wiki_tools[name] = True
             consult = d.get("consult_enabled", False)
             if not isinstance(consult, bool):
                 raise ConfigError("services.checker.consult_enabled: true или false")
