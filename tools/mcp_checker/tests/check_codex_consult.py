@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -77,6 +78,7 @@ def main() -> int:
         "---\nstatus: draft\nsources: []\n---\n# Клиент\n\nКлиент — тот, кто платит.\n",
         encoding="utf-8", newline="")
     os.environ["AGENT_ROOT"] = str(base / "agent")
+    shutil.copytree(HERE.parents[1], base / "agent/tools", ignore=shutil.ignore_patterns("__pycache__"))
     code = base / "agent/tools/pkg"
     code.mkdir(parents=True)
     (code / "a.py").write_text(f"{CODE_MARK}\n    return 1\n", encoding="utf-8", newline="")

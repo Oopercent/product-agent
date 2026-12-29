@@ -25,7 +25,7 @@ def exercise(root, service):
         "---\nstatus: draft\nsources:\n  - raw/source.md\n---\n# Условия\n\n## Границы\n" + quote,
         encoding="utf-8")
     config = root / "workspace/config"
-    config.mkdir()
+    config.mkdir(exist_ok=True)
     (config / "lint.yaml").write_bytes(fixture.T.RULES.read_bytes())
     audit = Audit(Settings(root, service))
 
