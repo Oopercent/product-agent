@@ -8,56 +8,74 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: pandoc/actions/setup@v1
-        with:
-          version: '3.13'
-      - run: choco install graphviz -y --no-progress
-      - run: Join-Path $env:ProgramFiles 'Graphviz\bin' >> $env:GITHUB_PATH
+      - name: Pandoc 3.13 and Graphviz (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          Invoke-WebRequest https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip -OutFile pandoc.zip
+          if ((Get-FileHash pandoc.zip -Algorithm SHA256).Hash -ne '23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e') { throw 'Pandoc checksum mismatch' }
+          Expand-Archive pandoc.zip -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP 'pandoc-3.13' >> $env:GITHUB_PATH
+          choco install graphviz -y --no-progress
+          Join-Path $env:ProgramFiles 'Graphviz\bin' >> $env:GITHUB_PATH
+      - name: Pandoc 3.13 and Graphviz (Apple Silicon)
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL --retry 3 https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-arm64-macOS.pkg -o pandoc.pkg
+          echo '0c965d0a64e10bfbf31cdee33b7d15f43034aa7aa85c2cdab77812fe4e558786  pandoc.pkg' | shasum -a 256 -c -
+          sudo installer -pkg pandoc.pkg -target /
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          brew install graphviz
       - run: python -m pip install -r tools/requirements.txt -r tools/mcp_project/requirements-conversion.txt
       - run: python -B tools/ci_compatibility.py
+
+  fixture:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r tools/requirements.txt
       - run: python -B tools/mcp_project/tests/test_transfer.py create base.bundle
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: training-base
           path: |
             base.bundle
             base.json
           retention-days: 1
-  mac:
-    needs: windows
+
+  transfer:
+    needs: fixture
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-          architecture: arm64
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: pandoc/actions/setup@v1
-        with:
-          version: '3.13'
-      - run: brew install graphviz
-      - run: python -m pip install -r tools/requirements.txt -r tools/mcp_project/requirements-conversion.txt
-      - uses: actions/download-artifact@v4
+      - run: python -m pip install -r tools/requirements.txt
+      - uses: actions/download-artifact@v8
         with:
           name: training-base
       - run: python -B tools/mcp_project/tests/test_transfer.py verify base.bundle
-      - run: python -B tools/ci_compatibility.py

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -17,6 +18,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SERVERS = ("mcp_project", "mcp_checker", "mcp_web_search", "mcp_ingest_audit")
 TIMEOUT = 900
+
+
+def annotate(name, output):
+    # Only disposable Actions fixtures. Never publish credentials or user paths.
+    lines = []
+    for line in output.strip().splitlines()[-12:]:
+        if re.search(r"(?i)secret|token|password|api.?key|authorization|bearer|sk-|@|[a-z0-9_+/=-]{36,}", line):
+            line = "[redacted]"
+        line = re.sub(r"(?i)(?:[a-z]:)?[/\\](?:users|home)[/\\][^/\\]+", "~", line)
+        lines.append(line[:350])
+    message = "\n".join(lines) or "No test output"
+    message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={name}::{message}", flush=True)
 
 
 def main() -> int:
@@ -52,6 +66,8 @@ def main() -> int:
         status = "ok  " if code == 0 else "FAIL"
         print(f"{status} {name:<60} {time.monotonic() - start:6.1f}s  {tail[:100]}", flush=True)
         if code != 0:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                annotate(name, output)
             failed.append((name, output))
     print(f"\nнаборов: {len(files)}, с ошибками: {len(failed)}")
     for name, output in failed:

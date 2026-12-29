@@ -34,6 +34,9 @@ def main():
     if sys.platform == "darwin":
         assert platform.machine() == "arm64"
         os.environ["TMPDIR"] = str(Path(tempfile.gettempdir()).resolve())
+    version = subprocess.check_output(["pandoc", "--version"], text=True).splitlines()[0]
+    if version != "pandoc 3.13":
+        sys.exit(f"Unexpected Pandoc version: {version}")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         jar = folder / "plantuml.jar"
