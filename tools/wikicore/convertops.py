@@ -235,7 +235,7 @@ def convert(res, ctx, path, expected_sha256, *, max_batches=1, mode=None,
         res.warn(problem + ". Конвертация без описаний картинок.")
         selected_mode = "off"
     work_dir = state_dir(ctx.vault.root, relative) / digest
-    for target in (work_dir / 'graphics-assets', work_dir / 'assets-cache.json',
+    for target in (work_dir / 'graphics-assets', work_dir / 'assets-cache.json', work_dir / 'assets-request.json',
                    work_dir / 'assets-response.json', work_dir.parent / 'state.json'):
         ctx.vault.resolve_in(ctx.vault.workspace, target.relative_to(ctx.vault.workspace).as_posix())
     with file_lock(lock_path_for(ctx.vault.root, 'conversion-' + relative)):

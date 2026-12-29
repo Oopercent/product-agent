@@ -22,6 +22,19 @@ def update_graphics_summary(text):
 UNPROCESSED='графика: не обработана'
 
 
+def clear_unprocessed(text):
+    """Drop only the marker line in a closed header, retaining original line endings."""
+    if UNPROCESSED not in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip('\r\n') != '---':
+        return text
+    for i, line in enumerate(lines[1:], 1):
+        if line.rstrip('\r\n') == '---':
+            return ''.join(s for s in lines[:i] if s.rstrip('\r\n') != UNPROCESSED) + ''.join(lines[i:])
+    return text
+
+
 def unprocessed_text(text):
     """Текст с меткой необработанной графики во frontmatter; без frontmatter не меняется."""
     if not text.startswith('---\n'):

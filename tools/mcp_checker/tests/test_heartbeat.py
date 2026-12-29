@@ -70,7 +70,10 @@ class HeartbeatTests(unittest.TestCase):
         self.assertGreaterEqual(len(logs), 2, logs)
 
     def test_fast_call_sends_nothing(self):
-        with patch.object(SO, "second_opinion", slow(0.0)):
+        # The call finishes before the first tick regardless of thread scheduling.
+        # Keep the real heartbeat task and both notification handlers active.
+        with patch.object(HB, "HEARTBEAT_SECONDS", float("inf")), \
+                patch.object(SO, "second_opinion", return_value=OK):
             result, progress, logs = asyncio.run(call(
                 self.server, "second_opinion",
                 {"task_id": "T-1", "question": "q", "materials": [], "owner_statement": "да"}))

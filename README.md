@@ -70,7 +70,7 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
    ```
 
 2. Открой `machine.json` в текстовом редакторе. Предпоследняя команда показала папку агента, последняя — путь для `AGENT_PYTHON`. Заполни поля по [таблице](#поля-machinejson). Пути на Mac начинаются с `/`. Вместо `~` укажи полный путь. Например, если папка агента — `/work/product-agent`, то `AGENT_CONFIG` — `/work/product-agent/config/servers.yaml`, а `AGENT_AUDIT_CONFIG` — `/work/product-agent/config/ingest-audit.yaml`. Для Pandoc скопируй результат `command -v pandoc`. Для схем укажи пути к `java`, скачанному файлу PlantUML и `dot`. Команды `command -v java` и `command -v dot` покажут пути к программам.
-3. Для общей базы скачай её из GitLab командой `git clone <адрес из GitLab> ../knowledge`, подставив адрес без угловых скобок. В `KNOWLEDGE_ROOT` вставь результат `(cd ../knowledge && pwd)`. Пропусти создание базы. Если начинаешь с нуля, укажи отдельную пустую папку и выполни команду ниже. Для учебного документа добавь `--example`.
+3. Чтобы работать с общей базой команды, сначала установи [Git LFS](https://git-lfs.com) и выполни `git lfs install`: через него Git скачивает большие файлы, например PDF. Затем скачай базу командой `git clone <адрес базы> ../knowledge`, подставив адрес без угловых скобок. Если база скачана до установки Git LFS, выполни в её папке `git lfs pull`. В `KNOWLEDGE_ROOT` вставь результат `(cd ../knowledge && pwd)`. Пропусти создание базы. Если начинаешь с нуля, укажи отдельную пустую папку и выполни команду ниже. Для учебного документа добавь `--example`.
 
    ```sh
    .venv/bin/python -B launch.py machine.json new-base
