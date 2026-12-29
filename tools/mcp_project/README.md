@@ -314,6 +314,8 @@ Provenance не отслеживается: нет полей derived_from/summa
 
 Python для конвертации определяется через `sys.executable`. [Команды установки и проверки](../README.md). Для EPUB при запуске сервера читается `AGENT_PANDOC`. Без пути операция конвертации EPUB недоступна. Отсутствие Pandoc в PATH не мешает обрабатывать PDF.
 
+На Mac укажите в `AGENT_PANDOC` результат `command -v pandoc`. На Mac с Intel чтение PDF недоступно. После переноса базы без истории конвертации сервер проверяет `original_sha256` в соседнем Markdown для PDF и в оглавлении и главах EPUB. Для готовой пары `convert` может добавить недостающие описания без повторной публикации текста.
+
 Для установки в Windows распакуйте содержимое папки `pandoc-3.13` из [архива Pandoc 3.13](https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip) в `%LOCALAPPDATA%\Programs\Pandoc` вместе с лицензиями. Добавьте этот каталог в пользовательский `PATH`. В новом окне PowerShell проверьте `(Get-Command pandoc.exe).Source` и `pandoc.exe --version`. Для закрепления конкретной версии задайте полный путь из первой команды в поле `AGENT_PANDOC` файла machine.json. При возобновлении конвертации версия Pandoc должна совпадать с сохранённой в плане книги.
 
 Рабочие процессы `pdf_conversion_worker.py`, `epub_conversion_worker.py` и `graphics_assets_worker.py` импортируют `wikicore` через `PYTHONPATH`, который формирует `worker_env` в `wikicore/conversion.py`.

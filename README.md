@@ -42,7 +42,7 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 
 - [Claude Code](https://claude.com/claude-code);
 - Git;
-- Python 3.13 с командой `py` и pip.
+- Python 3.13 с pip. На Windows нужна команда `py`, на Mac — `python3.13`.
 
 По желанию:
 
@@ -52,7 +52,39 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 | [Temurin Java 21](https://adoptium.net/temurin/releases/?version=21), [PlantUML 1.2026.10](https://github.com/plantuml/plantuml/releases/tag/v1.2026.10) (plantuml-1.2026.10.jar, SHA-256 из config/lint.yaml), [Graphviz](https://graphviz.org/download/) | схемы и карта систем: агент опишет системы текстом. Если в базе уже есть схемы, без этих программ новые документы в неё не добавятся |
 | Codex CLI | вариант с Codex |
 
-## Настройка
+## Настройка на Mac
+
+Проверка на настоящем Mac ещё впереди. На Mac с Intel чтение PDF недоступно. На любом Mac для проверок пока выбери внешний API или отключи проверки. Сборка Codex для Mac ещё не проверена.
+
+1. Установи Claude Code, Git и [Python 3.13](https://www.python.org/downloads/macos/). Для EPUB установи [Pandoc](https://pandoc.org/installing.html). Открой «Терминал» и выполни команды по очереди.
+
+   ```sh
+   git clone https://github.com/Oopercent/product-agent.git product-agent
+   cd product-agent
+   python3.13 -m venv .venv
+   .venv/bin/python -m pip install -r tools/requirements.txt
+   .venv/bin/python -m pip install -r tools/mcp_project/requirements-conversion.txt
+   cp machine.example.json machine.json
+   pwd
+   .venv/bin/python -c 'import sys; print(sys.executable)'
+   ```
+
+2. Открой `machine.json` в текстовом редакторе. Предпоследняя команда показала папку агента, последняя — путь для `AGENT_PYTHON`. Заполни поля по [таблице](#поля-machinejson). Пути на Mac начинаются с `/`. Вместо `~` укажи полный путь. Например, если папка агента — `/work/product-agent`, то `AGENT_CONFIG` — `/work/product-agent/config/servers.yaml`, а `AGENT_AUDIT_CONFIG` — `/work/product-agent/config/ingest-audit.yaml`. Для Pandoc скопируй результат `command -v pandoc`. Для схем укажи пути к `java`, скачанному файлу PlantUML и `dot`. Команды `command -v java` и `command -v dot` покажут пути к программам.
+3. Для общей базы скачай её из GitLab командой `git clone <адрес из GitLab> ../knowledge`, подставив адрес без угловых скобок. В `KNOWLEDGE_ROOT` вставь результат `(cd ../knowledge && pwd)`. Пропусти создание базы. Если начинаешь с нуля, укажи отдельную пустую папку и выполни команду ниже. Для учебного документа добавь `--example`.
+
+   ```sh
+   .venv/bin/python -B launch.py machine.json new-base
+   ```
+
+4. Оставь `"AGENT_CHECKS": "off"` или настрой [внешний API](#вариант-с-внешним-api) и [ключи](#ключи-доступа). Затем выполни настройку. Её можно повторять.
+
+   ```sh
+   .venv/bin/python -B launch.py machine.json setup
+   ```
+
+5. Открой папку агента в Claude Code, разреши четыре подключения и проверь их командой `/mcp`. Должны появиться `project`, `checker`, `web_search` и `ingest_audit`. Для общей базы попроси показать список источников без изменений. Для учебной базы попроси добавить документ из `raw/Пример` и спроси, как магазин считает повторную покупку.
+
+## Настройка на Windows
 
 1. Открой PowerShell и скачай агента:
 
@@ -105,7 +137,7 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 
 ### Поля machine.json
 
-Пути пиши полностью и с прямой косой чертой: `<диск>:/work/knowledge`.
+Пути пиши полностью и с прямой косой чертой. Пример для Windows — `<диск>:/work/knowledge`.
 
 | Поле | Что указать | Обязательно |
 |---|---|---|
@@ -113,19 +145,31 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 | AGENT_ROOT | папка агента | да |
 | AGENT_CONFIG | `config/servers.yaml` в папке агента | да |
 | AGENT_AUDIT_CONFIG | `config/ingest-audit.yaml` в папке агента | да |
-| AGENT_PYTHON | `python.exe` версии 3.13 | да |
+| AGENT_PYTHON | `python.exe` или `.venv/bin/python` версии 3.13 | да |
 | AGENT_CHECKS | кто проверяет: `codex`, `api` или `off` | да |
-| AGENT_CODEX | `codex.exe` | для Codex |
+| AGENT_CODEX | `codex.exe` или `codex` | для Codex |
 | AGENT_CODEX_HOME | отдельная папка, где Codex хранит вход для агента | для Codex |
 | AGENT_MODEL_API_URL | адрес сервиса с моделями, если нужен не RouterAI | нет |
 | AGENT_CHECK_MODEL | модель для проверок через API, если нужна не стандартная | нет |
-| AGENT_PANDOC | `pandoc.exe` | нет |
-| AGENT_JAVA, AGENT_PLANTUML_JAR, AGENT_GRAPHVIZ_DOT | `java.exe`, `plantuml.jar`, `dot.exe` | нет, только все вместе |
+| AGENT_PANDOC | `pandoc.exe` или `pandoc` | нет |
+| AGENT_JAVA, AGENT_PLANTUML_JAR, AGENT_GRAPHVIZ_DOT | `java.exe`, `plantuml.jar`, `dot.exe` (на Mac программы без `.exe`) | нет, только все вместе |
 | AGENT_EXTENSION_ROOT | папка с сервером и навыком твоей рабочей системы: раздел «Как подключить свои рабочие системы» | нет |
 
 Лишние необязательные поля удали.
 
 ### Вариант с Codex
+
+На Mac этот шаг пока пропусти. После проверки сборки укажи в `AGENT_CODEX` полный путь к `codex`, в `AGENT_CODEX_HOME` — отдельную папку вне базы и агента. Для входа в отдельном окне Терминала из папки агента выполни команды ниже и закрой окно.
+
+```sh
+export CODEX_HOME="$(.venv/bin/python -c 'import json; print(json.load(open("machine.json"))["AGENT_CODEX_HOME"])')"
+cli="$(.venv/bin/python -c 'import json; print(json.load(open("machine.json"))["AGENT_CODEX"])')"
+mkdir -p "$CODEX_HOME"
+"$cli" login
+"$cli" login status
+```
+
+На Windows выполни следующие шаги.
 
 1. Укажи в `machine.json` поля `AGENT_CODEX`, `AGENT_CODEX_HOME` и `"AGENT_CHECKS": "codex"`.
 2. Открой отдельное окно PowerShell в папке агента и войди в Codex:
@@ -149,7 +193,17 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 
 ### Ключи доступа
 
-Ключи задавай в переменных окружения Windows. В файлы их не записывай.
+На Windows задай ключи в переменных окружения Windows. Не записывай ключи в файлы агента и базы.
+
+На Mac для приложения открой в Claude Code **New environment → Your computer (Local) → Environment variables**. Введи по одной строке `ИМЯ=значение` для нужных ключей из таблицы, сохрани и начни сеанс в этом окружении. [Инструкция Claude Code](https://code.claude.com/docs/en/desktop#environment-variables-in-local-sessions) объясняет, где найти эти поля и в прежнем интерфейсе.
+
+Для Терминала на Mac введи ключи отдельно в том же окне, где запускаешь `setup` или `claude`. В стандартной оболочке zsh выполни команду, вставь ключ по запросу и нажми Enter. Символы ключа не появятся на экране. Для остальных ключей замени имя переменной в обоих местах. После закрытия окна ввод нужно повторить.
+
+```sh
+read -rs 'ROUTERAI_API_KEY?Ключ API: ' && export ROUTERAI_API_KEY
+```
+
+Если используешь Claude Code и в приложении, и в Терминале, можно задать ключи для всех его локальных сеансов в разделе `env` личного файла `~/.claude/settings.json`. В этом случае ключи хранятся открытым текстом. Сама команда `setup` читает только переменные Терминала.
 
 | Переменная | Для чего |
 |---|---|
@@ -169,6 +223,10 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 Не клади в базу документы, которые нельзя передавать этим сервисам.
 
 ## Как обновить агента
+
+На Mac закрой Claude Code, открой Терминал в папке агента, выполни `git pull`, повтори обе команды `.venv/bin/python -m pip install` из настройки и запусти `.venv/bin/python -B launch.py machine.json setup`. Открой Claude Code заново. Если Git сообщает о местных правках, команды для них ниже одинаковы на обеих системах.
+
+На Windows выполни следующие шаги.
 
 1. Закрой Claude Code и открой PowerShell в папке агента.
 2. Скачай изменения:
@@ -223,6 +281,8 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 }
 ```
 
+На Mac вместо `"py"` вставь полный путь из `AGENT_PYTHON` в кавычках и удали строку `"-3.13",`. Первым аргументом останется `"-B"`.
+
 ## Как подключить свои рабочие системы
 
 Агент готовит результат, например спецификацию, и оставляет его в папке задачи. Чтобы он сам передавал результат в трекер или другую систему, подключи к нему сервер этой системы и навык с правилами: куда писать, что показывать перед записью, как править потом. Навык положи в отдельную папку вне агента. Тогда обновления агента его не затронут. В AGENT_EXTENSION_ROOT укажи путь к этой папке и повтори setup. Формат agent-extension.json описан в [tools/README.md](tools/README.md).
@@ -243,6 +303,8 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 ```powershell
 py -3.13 -B launch.py machine.json tests
 ```
+
+На Mac выполни `.venv/bin/python -B launch.py machine.json tests`.
 
 Примеры конвертации PDF и EPUB добавляет ключ `--samples`. Файлы `check_*` и `probe_*` запускаются вручную: некоторые обращаются к платным сервисам.
 
