@@ -1,0 +1,63 @@
+name: Windows and Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: pandoc/actions/setup@v1
+        with:
+          version: '3.13'
+      - run: choco install graphviz -y --no-progress
+      - run: Join-Path $env:ProgramFiles 'Graphviz\bin' >> $env:GITHUB_PATH
+      - run: python -m pip install -r tools/requirements.txt -r tools/mcp_project/requirements-conversion.txt
+      - run: python -B tools/ci_compatibility.py
+      - run: python -B tools/mcp_project/tests/test_transfer.py create base.bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: training-base
+          path: |
+            base.bundle
+            base.json
+          retention-days: 1
+  mac:
+    needs: windows
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: pandoc/actions/setup@v1
+        with:
+          version: '3.13'
+      - run: brew install graphviz
+      - run: python -m pip install -r tools/requirements.txt -r tools/mcp_project/requirements-conversion.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: training-base
+      - run: python -B tools/mcp_project/tests/test_transfer.py verify base.bundle
+      - run: python -B tools/ci_compatibility.py
