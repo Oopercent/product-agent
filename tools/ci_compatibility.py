@@ -31,9 +31,13 @@ async def connections():
 def main():
     if os.getenv("GITHUB_ACTIONS") != "true" or (agent / "machine.json").exists():
         sys.exit("Requires a clean GitHub Actions checkout")
+    # Windows runners may expose the same temp directory via an 8.3 alias.
+    # Give fixture paths and resolved vault roots the same spelling.
+    temp = str(Path(tempfile.gettempdir()).resolve())
+    tempfile.tempdir = temp
+    os.environ.update(TEMP=temp, TMP=temp, TMPDIR=temp)
     if sys.platform == "darwin":
         assert platform.machine() == "arm64"
-        os.environ["TMPDIR"] = str(Path(tempfile.gettempdir()).resolve())
     version = subprocess.check_output(["pandoc", "--version"], text=True).splitlines()[0]
     if version != "pandoc 3.13":
         sys.exit(f"Unexpected Pandoc version: {version}")

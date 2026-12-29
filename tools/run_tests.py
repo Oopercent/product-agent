@@ -24,9 +24,10 @@ def annotate(name, output):
     # Only disposable Actions fixtures. Never publish credentials or user paths.
     lines = []
     for line in output.strip().splitlines()[-12:]:
-        if re.search(r"(?i)secret|token|password|api.?key|authorization|bearer|sk-|@|[a-z0-9_+/=-]{36,}", line):
+        if re.search(r"(?i)secret|token|password|api.?key|authorization|bearer|sk-|@", line):
             line = "[redacted]"
-        line = re.sub(r"(?i)(?:[a-z]:)?[/\\](?:users|home)[/\\][^/\\]+", "~", line)
+        line = re.sub(r"[a-zA-Z0-9_+/=-]{36,}", "[redacted]", line)
+        line = re.sub(r"(?i)(?:[a-z]:)?[/\\]+(?:users|home)[/\\]+[^/\\]+", "~", line)
         lines.append(line[:350])
     message = "\n".join(lines) or "No test output"
     message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
