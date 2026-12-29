@@ -66,10 +66,16 @@ def main() -> int:
         tail = lines[-1] if lines else ""
         status = "ok  " if code == 0 else "FAIL"
         print(f"{status} {name:<60} {time.monotonic() - start:6.1f}s  {tail[:100]}", flush=True)
-        if code != 0:
-            if os.environ.get("GITHUB_ACTIONS") == "true":
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            skipped = re.search(r"\bskipped=(\d+)\b", output)
+            if skipped:
+                print(f"::notice title={name}::Skipped tests: {skipped[1]}", flush=True)
+            if code:
                 annotate(name, output)
+        if code != 0:
             failed.append((name, output))
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::notice title=Test suites::Total {len(files)}, failed {len(failed)}")
     print(f"\nнаборов: {len(files)}, с ошибками: {len(failed)}")
     for name, output in failed:
         print(f"\n===== {name}")
