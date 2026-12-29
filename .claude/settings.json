@@ -21,6 +21,7 @@
       "mcp__project__task_file_read",
       "mcp__project__task_read",
       "mcp__project__task_status",
+      "mcp__project__task_list",
       "mcp__project__wiki_approval_check",
       "mcp__project__wiki_graph_read",
       "mcp__project__wiki_page_list",

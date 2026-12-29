@@ -27,7 +27,7 @@ class TaskEdits(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.ctx = Ctx(temp.name, RULES)
         body = f"## Цель\n\nГотовый отчёт\n\n## {PROGRESS}\n\nНачато\n"
-        created = run_op(T.task_create, self.ctx, "Правка", body)
+        created = run_op(T.task_create, self.ctx, "Правка", body, next_step="Проверить")
         self.assertEqual(created["outcome"], "completed", created)
         self.tid = created["data"]["task_id"]
         self.folder = self.ctx.vault.tasks / self.tid

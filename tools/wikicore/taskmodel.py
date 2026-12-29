@@ -4,6 +4,7 @@
 пишет агент (task_create, task_update). Серверные разделы содержат одну JSON-строку
 в fenced-блоке после маркера и меняются только серверными операциями:
 
+  ## Статус задачи (product-agent)   task_create / task_set_status
   ## Состав результата          result_update / result_add_attachment / result_publish
   ## Подтверждения и принятие   task_confirm / result_accept
 
@@ -29,7 +30,8 @@ SERVER_MARK = "<!-- product-agent:server -->"
 SEC_RESULT = "Состав результата"
 SEC_CONFIRM = "Подтверждения и принятие"
 SEC_ARCHIVE = "Архив задачи (product-agent)"
-SERVER_SECTIONS = (SEC_RESULT, SEC_CONFIRM, SEC_ARCHIVE)
+SEC_STATUS = "Статус задачи (product-agent)"
+SERVER_SECTIONS = (SEC_RESULT, SEC_CONFIRM, SEC_ARCHIVE, SEC_STATUS)
 PLAN_HASH_SCHEMA = 2
 PLAN_EXCLUDED_SECTIONS = frozenset((*SERVER_SECTIONS,
     "Оставшаяся работа", "Оставшаяся работа, блокеры и следующий шаг",

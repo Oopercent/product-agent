@@ -101,7 +101,7 @@ class Checks(unittest.TestCase):
 
     def test_card_and_primary(self):
         body = "## Уровень\nL1\n## Метод\n## Метод\nM\n## Тип результата\nСинтез\n"
-        res = run_op(taskops.task_create, self.ctx, "Тест", body)
+        res = run_op(taskops.task_create, self.ctx, "Тест", body, next_step="Проверить")
         warnings = res["warnings"]
         for warning in ("Пустой раздел «Метод»", "Повторяется раздел «Метод»",
                         "Отсутствует раздел «Каркас и формат результата»",

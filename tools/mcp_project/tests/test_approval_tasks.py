@@ -275,17 +275,17 @@ def approval_checks(ctx, root):
 # ======================================================================== tasks
 
 def task_checks(ctx, root):
-    r = op(T.task_create, ctx, "Сравнение подходов", CARD)
+    r = op(T.task_create, ctx, "Сравнение подходов", CARD, next_step="Проверить")
     check("task create", r["outcome"] == "completed" and r["data"]["level"] == "L2", str(r))
     tid = r["data"]["task_id"]
     card_sha, plan_sha = r["data"]["card_sha256"], r["data"]["plan_sha256"]
-    r2 = op(T.task_create, ctx, "Вторая", "## Цель\n\nX.\n")
+    r2 = op(T.task_create, ctx, "Вторая", "## Цель\n\nX.\n", next_step="Проверить")
     check("task id sequence", r2["data"]["task_id"][:-3] == tid[:-3]
           and int(r2["data"]["task_id"][-3:]) == int(tid[-3:]) + 1, str(r2))
     check("task no level warn", any("уровень" in w for w in r2.get("warnings", [])))
-    r = op(T.task_create, ctx, "X", "## Состав результата\n\nподделка\n")
+    r = op(T.task_create, ctx, "X", "## Состав результата\n\nподделка\n", next_step="Проверить")
     check("task create server section", code(r) == "protected_object", str(r))
-    r = op(T.task_create, ctx, "X", "a\r\nb")
+    r = op(T.task_create, ctx, "X", "a\r\nb", next_step="Проверить")
     check("task create crlf", code(r) == "invalid_argument")
     r = op(T.task_read, ctx, "T-1")
     check("task read bad id", code(r) == "invalid_argument")
@@ -508,7 +508,7 @@ def task_checks(ctx, root):
 
 
 def cleanup_checks(ctx, root):
-    r = op(T.task_create, ctx, "Удаление только итогов", CARD.replace("L2", "L1"))
+    r = op(T.task_create, ctx, "Удаление только итогов", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     card_sha = r["data"]["card_sha256"]
     td = root / "workspace/tasks" / tid
@@ -542,7 +542,7 @@ def cleanup_checks(ctx, root):
     check("cleanup only final copy removed", r["outcome"] == "completed" and
           not (td / "r.md").exists() and all((td / n).is_file() for n in
               ("input.csv", "keep.py", "calc_input.csv", f"calc_records/{calc_id}/record.json")), str(r))
-    r = op(T.task_create, ctx, "Mismatch", CARD.replace("L2", "L1"))
+    r = op(T.task_create, ctx, "Mismatch", CARD.replace("L2", "L1"), next_step="Проверить")
     tid2 = r["data"]["task_id"]
     td2 = root / "workspace/tasks" / tid2
     wb(td2 / "r.md", "# R\n")
@@ -564,7 +564,7 @@ def gate_checks(ctx, root):
     script = "print('gate test')\n"
     sh = sha256_bytes(script.encode())
     def create(level):
-        r = op(T.task_create, ctx, "Gate " + level, CARD.replace("L2", level))
+        r = op(T.task_create, ctx, "Gate " + level, CARD.replace("L2", level), next_step="Проверить")
         tid = r["data"]["task_id"]
         td = root / "workspace/tasks" / tid
         wb(td / "run.py", script)
@@ -715,7 +715,7 @@ def gate_checks(ctx, root):
 
 def plan_checks(ctx, root):
     r = op(T.task_create, ctx, "Хэш плана", CARD + "\n## Метод\n\nA\n\n## Данные\n\nB\n"
-           "\n## Ограничения\n\nC\n")
+           "\n## Ограничения\n\nC\n", next_step="Проверить")
     tid = r["data"]["task_id"]
     path = root / "workspace/tasks" / tid / "task_card.md"
     initial = path.read_text(encoding="utf-8")
@@ -769,7 +769,7 @@ def plan_checks(ctx, root):
 
 
 def reference_checks(ctx, root):
-    r = op(T.task_create, ctx, "Основания", CARD.replace("L2", "L1"))
+    r = op(T.task_create, ctx, "Основания", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     td = root / "workspace/tasks" / tid
     wb(td / "report.md", "# Итог\n")
@@ -836,7 +836,7 @@ def make_web_page(root, text: str):
 
 
 def web_page_reference_checks(ctx, root):
-    r = op(T.task_create, ctx, "Основание страница", CARD.replace("L2", "L1"))
+    r = op(T.task_create, ctx, "Основание страница", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     td = root / "workspace/tasks" / tid
     wb(td / "report.md", "# Итог\n")
@@ -887,7 +887,7 @@ def web_page_reference_checks(ctx, root):
 
 
 def attachment_checks(ctx, root):
-    task = op(T.task_create, ctx, "Дополнение комплекта", CARD)["data"]
+    task = op(T.task_create, ctx, "Дополнение комплекта", CARD, next_step="Проверить")["data"]
     tid = task["task_id"]
     folder = ctx.vault.tasks / tid
     card_path = folder / "task_card.md"
@@ -1016,7 +1016,7 @@ async def mcp_checks(ctx):
         need = {"wiki_approval_check", "wiki_page_approve", "wiki_page_amend", "decision_read",
                 "decision_create", "decision_supersede", "task_create", "task_read",
                 "task_decision_add", "task_decision_change", "task_archive_read",
-                "task_update", "task_confirm", "task_status", "task_file_read",
+                "task_update", "task_confirm", "task_status", "task_list", "task_set_status", "task_file_read",
                 "task_file_create", "task_file_replace", "task_file_patch", "calculation_run", "calculation_read",
                 "result_update", "result_add_attachment", "result_accept", "result_publish", "result_export",
                 "handoff_read", "handoff_save"}
@@ -1040,15 +1040,25 @@ async def mcp_checks(ctx):
         check("mcp append schema", set(short_schema["properties"]) == short_keys
               and set(short_schema["required"]) == short_keys)
         check("mcp ro hints", tools["task_status"].annotations.read_only_hint and
+              tools["task_list"].annotations.read_only_hint and
+              not tools["task_set_status"].annotations.read_only_hint and
               tools["wiki_approval_check"].annotations.read_only_hint and
               not tools["result_publish"].annotations.read_only_hint and
               not tools["task_file_patch"].annotations.read_only_hint)
-        res = await c.call_tool("task_create", {"title": "MCP", "card": "## Уровень\n\nL1\n"},
+        res = await c.call_tool("task_create", {"next_step": "Проверить", "title": "MCP", "card": "## Уровень\n\nL1\n"},
                                 raise_on_error=False)
         d = res.structured_content
         check("mcp task_create", d and d["outcome"] == "completed", str(d))
         tid = d["data"]["task_id"]
         card = d["data"]["card_sha256"]
+        check("mcp required step", "next_step" in tools["task_create"].input_schema["required"])
+        updated = await c.call_tool("task_set_status", {
+            "task_id": tid, "expected_card_sha256": card, "status": "Ожидание",
+            "explanation": {"waiting_for": "Автор", "waiting_on": "Текст"}})
+        card = updated.structured_content["data"]["card_sha256"]
+        listed = await c.call_tool("task_list", {"statuses": ["Ожидание"], "title": "mcp"})
+        check("mcp task list", any(x["task_id"] == tid and x["card_sha256"] == card
+                                   for x in listed.structured_content["data"]["tasks"]))
         file_args = {"task_id": tid, "relative_path": "r.md"}
         await c.call_tool("task_file_create", {**file_args, "content": "# R\n"})
         read = (await c.call_tool("task_file_read", file_args)).structured_content["data"]

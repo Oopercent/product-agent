@@ -22,7 +22,7 @@ class TextWindows(unittest.IsolatedAsyncioTestCase):
         ctx.wiki.mkdir()
         self.page = ctx.wiki / PAGE
         self.client = await self.enterAsyncContext(Client(build_server(ctx)))
-        task = await self.data("task_create", title="Тест", card="## Цель\nТест")
+        task = await self.data("task_create", next_step="Проверить", title="Тест", card="## Цель\nТест")
         self.task_args = {"task_id": task["task_id"], "relative_path": "note.md"}
         self.note = ctx.vault.tasks / task["task_id"] / "note.md"
 

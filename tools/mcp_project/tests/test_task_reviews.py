@@ -199,7 +199,7 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
         card = "\n\n".join(("## Уровень\nL1", "## Ранний\n" + "x" * 33000,
                             "```md\n## В блоке кода\n```", long_section, "## Поздний\nпоздно"))
         async with Client(build_server(self.ctx)) as client:
-            created = await client.call_tool("task_create", {"title": "Длинная карточка", "card": card})
+            created = await client.call_tool("task_create", {"next_step": "Проверить", "title": "Длинная карточка", "card": card})
             task_id = created.structured_content["data"]["task_id"]
 
             async def read(**kwargs):
@@ -210,7 +210,8 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(legacy["data"]), {"task_id", "path", "card_sha256", "plan_sha256",
                                                   "level", "chars", "text", "reviews", "card_schema",
                                                   "decision_count", "archive_count", "journal_count",
-                                                  "reviews_problem"})
+                                                  "reviews_problem", "status", "explanation",
+                                                  "status_since"})
             self.assertEqual(len(legacy["data"]["text"]), 32000)
             self.assertNotIn("Поздний", legacy["data"]["text"])
             late = (await read(sections=["Поздний", "В блоке кода", "Ранний"]))["data"]

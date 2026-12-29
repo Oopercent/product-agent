@@ -4,7 +4,7 @@
 
 | Сервер | Назначение |
 |---|---|
-| [project](mcp_project/README.md) | Источники, wiki, утверждение, задачи, расчёты и результаты |
+| [project](mcp_project/README.md) | Источники, wiki, утверждение, задачи и их статусы (`task_list`, `task_set_status`), расчёты и результаты |
 | [checker](mcp_checker/README.md) | Проверки, замечания, консультации и учёт попыток |
 | [web_search](mcp_web_search/README.md) | Веб-записи и страницы источников |
 | [ingest_audit](mcp_ingest_audit/README.md) | Сверка источников с wiki |

@@ -32,7 +32,7 @@ from .fsutil import (TMP_PREFIX, atomic_create, atomic_replace, canonical_json, 
                      local_date, lock_path_for, record_sha256, seal, sha256_bytes, utc_now_iso)
 from .lines import apply_replacements, check_new_text, decode_utf8, split_lines
 from .project_base import READ_LIMIT_CHARS
-from . import textwindow, taskarchive
+from . import textwindow, taskarchive, taskstatus
 from .taskarchive import DECISIONS, STATE
 from .legacy import ARCHIVES, MARKS
 from .taskmodel import SEC_ARCHIVE, MARK_PATTERN
@@ -218,7 +218,37 @@ def _warn_card_sections(res, ctx, card):
             res.warn(f"Пустой раздел «{heading}»")
 
 
-def task_create(res, ctx, title, card):
+def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation,
+                    owner_statement=None):
+    res.plan("запись статуса")
+    with ctx.task_lock(task_id):
+        p, card = _load_card(ctx, task_id)
+        _check_expected_card(card, expected_card_sha256)
+        taskstatus.validate(status, explanation)
+        entries = taskstatus.history(card)
+        previous = taskstatus.view(entries)
+        if owner_statement is not None:
+            _text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
+        elif taskstatus.needs_statement(ctx, task_id, card, previous, status, explanation):
+            raise OpError("confirmation_required", "нужны дословные слова владельца: owner_statement")
+        updated = taskstatus.append(card, entries, status, explanation, owner_statement)
+        if len(updated.text.encode("utf-8")) > MAX_CARD:
+            raise OpError("limit_exceeded", f"карточка больше {MAX_CARD} байт")
+        sha = _write_card(p, updated.text)
+        res.done("запись статуса")
+    res.data.update(task_id=task_id, card_sha256=sha, plan_sha256=updated.plan_sha256,
+                    note=STATEMENT_NOTE, **taskstatus.view(taskstatus.history(updated)))
+
+
+def task_list(res, ctx, statuses=None, all_statuses=False, without_status=False,
+              title=None, due_only=False, offset=0):
+    taskstatus.list_tasks(res, ctx, _load_card, statuses, all_statuses, without_status,
+                          title, due_only, offset)
+
+
+def task_create(res, ctx, title, card, next_step=None):
+    explanation = {"next_step": next_step}
+    taskstatus.validate(taskstatus.ACTIVE, explanation)
     title = _text_arg(title, "title", 200, single_line=True)
     if title.startswith("#"):
         raise OpError("invalid_argument", "title: без символов заголовка")
@@ -232,6 +262,7 @@ def task_create(res, ctx, title, card):
                                           "из title")
     text = f"# {title}\n\n{body}\n" if body else f"# {title}\n"
     c = taskarchive.initialize(Card(text))
+    c = taskstatus.append(c, [], taskstatus.ACTIVE, explanation)
     text = c.text
     if len(text.encode("utf-8")) > MAX_CARD:
         raise OpError("limit_exceeded", f"карточка больше {MAX_CARD} байт")
@@ -253,7 +284,8 @@ def task_create(res, ctx, title, card):
         sha = atomic_create(d / CARD_NAME, text.encode("utf-8"))
         res.done("запись карточки")
     res.data.update({"task_id": tid, "path": ctx.vault.rel(d / CARD_NAME), "card_sha256": sha,
-                     "plan_sha256": c.plan_sha256, "level": c.level, "card_schema": 2})
+                     "plan_sha256": c.plan_sha256, "level": c.level, "card_schema": 2,
+                     **taskstatus.view(taskstatus.history(c))})
     if c.level is None:
         res.warn("уровень L0–L2 в карточке не найден (раздел «Уровень» или строка "
                  "«Уровень: Lx»)")
@@ -337,7 +369,7 @@ def task_read(res, ctx, task_id, sections=None, mode=None, section_offset=None,
     text = card.text
     res.data.update({"task_id": task_id, "path": ctx.vault.rel(p), "card_sha256": card.sha256,
                      "plan_sha256": card.plan_sha256, "level": card.level,
-                     "chars": len(text)})
+                     "chars": len(text), **taskstatus.view(taskstatus.history(card))})
     counts = taskarchive.summary(card)
     if counts["card_schema"] == 2 or mode == "resume":
         res.data.update(counts)
@@ -497,6 +529,8 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
             raise OpError("protected_object", "архив меняет только сервер")
         if append and h != DECISIONS and (h not in PLAN_EXCLUDED_SECTIONS or h in SERVER_SECTIONS):
             raise OpError("invalid_argument", f"append недоступен для раздела «{h}»")
+        if h == taskstatus.SEC_STATUS:
+            raise OpError("protected_object", "статус меняет только task_set_status")
         if h in SERVER_SECTIONS:
             raise OpError("protected_object", f"раздел «{h}» меняют task_confirm, "
                           "result_update, result_add_attachment, result_accept и result_publish", h)
@@ -568,7 +602,8 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
                               "запись отменена")
             if [h for h, _ in new.sections] != [h for h, _ in secs]:
                 raise OpError("operation_incomplete", "текст скрывает заголовок раздела карточки")
-        if new.server(SEC_RESULT) != card.server(SEC_RESULT) or \
+        if taskstatus.history(new) != taskstatus.history(card) or \
+                new.server(SEC_RESULT) != card.server(SEC_RESULT) or \
                 new.server(SEC_CONFIRM) != card.server(SEC_CONFIRM):
             raise OpError("operation_incomplete", "серверные разделы изменились бы; запись "
                           "отменена")
@@ -784,7 +819,9 @@ def task_status(res, ctx, task_id):
     p, card = _load_card(ctx, task_id)
     d = p.parent
     state, cur = _task_state(res, ctx, task_id, p, card)
-    data = {"task_id": task_id, "card_sha256": card.sha256, "plan_sha256": card.plan_sha256,
+    entries = taskstatus.history(card)
+    data = {**taskstatus.view(entries), "status_history": entries, "task_id": task_id,
+            "card_sha256": card.sha256, "plan_sha256": card.plan_sha256,
             "level": card.level, **state, **taskarchive.summary(card)}
     if cur:
         files_state = []
@@ -2064,17 +2101,43 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
     EXEC = dict(WR, openWorldHint=True)
     PUB = dict(WR, destructiveHint=True)
 
-    @tool("task_create", "Новые карточки создаются по схеме 2. Ответ содержит card_schema=2. "
+    @tool("task_list", "Список задач, по умолчанию открытых. Один из фильтров: statuses "
+          "(список названий: В работе, Ожидание, Отложена, Завершена, Отменена), all_statuses "
+          "(включая без статуса), without_status (только без статуса). title — все слова "
+          "в названии без учёта регистра, due_only — наступила дата возврата. counts и "
+          "without_status_count по всей базе, unreadable отдельно. Для продолжения передайте "
+          "offset=next_offset с теми же фильтрами.", RO)
+    def task_list_tool(statuses: list[str] | None = None, all_statuses: bool = False,
+                       without_status: bool = False, title: str | None = None,
+                       due_only: bool = False, offset: int = 0) -> dict:
+        return run_op(task_list, ctx, statuses, all_statuses, without_status, title, due_only, offset)
+
+    @tool("task_set_status", "Сменить статус или заменить пояснение по card_sha256. "
+          "explanation — объект, поля по одной строке до 500 знаков. В работе: next_step. "
+          "Ожидание: waiting_for (кого), waiting_on (чего). Отложена: return_date (ГГГГ-ММ-ДД) "
+          "и/или return_event. Завершена: outcome. Отменена: reason. owner_statement — "
+          "дословные слова владельца, обязательны для отсрочки и её изменения, отмены, "
+          "выхода из закрытого статуса, завершения без уровня или L2 без принятого текущего "
+          "комплекта. Остальные правки пояснения свободны. Запись не является независимым "
+          "доказательством согласия. При unknown сначала прочитайте task_status.", WR)
+    def task_set_status_tool(task_id: str, expected_card_sha256: str, status: str,
+                             explanation: dict[str, str], owner_statement: str | None = None) -> dict:
+        return run_op(task_set_status, ctx, task_id, expected_card_sha256, status,
+                      explanation, owner_statement)
+
+    @tool("task_create", "Обязательный next_step — одна строка до 500 знаков для начального "
+          "статуса «В работе». Новые карточки создаются по схеме 2. Ответ содержит card_schema=2. "
           "Раздел «Существенные принятые решения» в card не передавайте. Записывайте решения "
           "через task_decision_add. Сервер выдаёт task_id T-ГГГГММДД-NNN и пишет "
           "карточку workspace/tasks/<id>/task_card.md. card — рабочие разделы «## …» "
           "(цель, тип результата, данные, уровень L0–L2, критерии и т. п.); разделы «Состав "
           "результата» и «Подтверждения и принятие» заполняет только сервер. Предупреждает "
           "об отсутствующих, повторяющихся и пустых разделах.", WR)
-    def task_create_tool(title: str, card: str) -> dict:
-        return run_op(task_create, ctx, title, card)
+    def task_create_tool(title: str, card: str, next_step: str) -> dict:
+        return run_op(task_create, ctx, title, card, next_step)
 
-    @tool("task_read", "Ответ содержит card_schema. Для схемы 2 во всех режимах также есть "
+    @tool("task_read", "Во всех режимах status, explanation, status_since (null без статуса). "
+          "Ответ содержит card_schema. Для схемы 2 во всех режимах также есть "
           "decision_count (решения), archive_count (решения с архивной записью) и journal_count "
           "(записи журнала задачи). В схеме 2 mode=resume показывает решения строками "
           "«Р<n> · формулировка» и весь раздел «Оставшаяся работа, блокеры и следующий шаг». "
@@ -2140,7 +2203,8 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
           "task_archive_read. Для этого раздела append отклоняется, замена состояния не меняет "
           "plan_sha256. Для остальных разделов append действует как в схеме 1. "
           "В обеих схемах пакет с append должен сохранить "
-          "хэш плана. Серверные разделы защищены. Изменение плана через content требует "
+          "хэш плана. Серверные разделы защищены. Статус меняет task_set_status. "
+          "Изменение плана через content требует "
           "повторного подтверждения ранее подтверждённого плана. Разделы итоговой карточки "
           "проверяются по тем же правилам, что при создании.", WR)
     def task_update_tool(task_id: str, expected_card_sha256: str,
@@ -2155,7 +2219,8 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
                           owner_statement: str) -> dict:
         return run_op(task_confirm, ctx, task_id, scope, expected_plan_sha256, owner_statement)
 
-    @tool("task_status", "Факты по задаче включают схему карточки card_schema, число решений "
+    @tool("task_status", "Текущие status, explanation, status_since и история status_history. "
+          "Факты по задаче включают схему карточки card_schema, число решений "
           "decision_count (null для схемы 1), число решений с архивной записью archive_count, "
           "число записей журнала задачи journal_count, карточку "
           "и актуальность подтверждений, комплект и "

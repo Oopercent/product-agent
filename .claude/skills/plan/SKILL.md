@@ -37,7 +37,7 @@ description: 'Начинай новую содержательную задач�
       1. Выпиши неясные места каркаса: состав, порядок и объём разделов, что идёт в приложение. Задай по ним вопросы владельцу до черновика каркаса.
       2. Прочитай образец config/examples/result-frame.md. Составь черновик раздела «Каркас и формат результата».
       3. После сохранения карточки проверь объём каждого содержательного раздела.
-   3. Новая задача: вызови task_create. Продолжение: вызови task_read, затем task_update.
+   3. Новая задача: вызови task_create и передай следующий шаг. Продолжение: вызови task_read, затем task_update.
    4. Прочитай предупреждения сервера о разделах и исправь пропуски по task-card.md.
 
 6. Покажи план владельцу.
@@ -54,7 +54,7 @@ description: 'Начинай новую содержательную задач�
 7. Заверши plan.
    1. Если на этапе plan владелец давал оценочные реплики, выполни обзор по навыку dialog-memory.
    2. Если данных достаточно, продолжай:
-      - L0: query, затем справочный ответ;
+      - L0: query, затем справочный ответ и статус «Завершена» (task-card.md, «Статус задачи»);
       - L1 и L2: после необходимых согласий — execute.
    3. Не запрашивай разрешение, которого не требуют AGENTS и этот навык.
 
@@ -65,4 +65,4 @@ description: 'Начинай новую содержательную задач�
 
 ## Используемые операции
 
-task_create, task_read, task_update, task_decision_add, task_decision_change, task_confirm, task_status, wiki_page_read, wiki_page_search; навыки query, dialog-memory, verify (второе мнение).
+task_create, task_read, task_update, task_decision_add, task_decision_change, task_confirm, task_status, task_set_status, task_list, wiki_page_read, wiki_page_search; навыки query, dialog-memory, verify (второе мнение).

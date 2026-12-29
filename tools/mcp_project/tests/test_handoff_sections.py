@@ -21,7 +21,7 @@ class HandoffSections(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temp.cleanup)
         ctx = Ctx(temp.name, RULES)
         self.client = await self.enterAsyncContext(Client(build_server(ctx)))
-        card = await self.data("task_create", title="Передача", card="## Уровень\nL1")
+        card = await self.data("task_create", next_step="Проверить", title="Передача", card="## Уровень\nL1")
         self.tid = card["task_id"]
         self.args = dict(task_id=self.tid, expected_card_sha256=card["card_sha256"])
         self.path = ctx.vault.tasks / self.tid / "handoff.md"

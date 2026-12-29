@@ -23,7 +23,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(tmp.name)
         self.ctx = Ctx(self.root, RULES)
         body = f"## Уровень\nL2\n\n## {A.DECISIONS}\n\n## {A.STATE}\n"
-        created = run_op(T.task_create, self.ctx, "Тест", body)["data"]
+        created = run_op(T.task_create, self.ctx, "Тест", body, next_step="Проверить")["data"]
         self.tid = created["task_id"]
         self.path = self.ctx.vault.tasks / self.tid / CARD_NAME
         self.sha = created["card_sha256"]
@@ -148,7 +148,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
 
     def test_missing_sections_and_empty_template(self):
         for body in ("## Цель\\nТест", f"## {A.DECISIONS}\\n   "):
-            created = run_op(T.task_create, self.ctx, "Тест", body)["data"]
+            created = run_op(T.task_create, self.ctx, "Тест", body, next_step="Проверить")["data"]
             self.tid = created["task_id"]
             self.ok(T.task_decision_add, created["card_sha256"], "Выбор", "Да", "Причина")
             self.ok(T.task_decision_change, self.sha, "Р1", "Иное", "Нет", "Причина")
@@ -201,7 +201,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(phrase, docs[name])
 
     def test_before_first_decision(self):
-        created = run_op(T.task_create, self.ctx, "Тест", "## Цель\nПроверка")
+        created = run_op(T.task_create, self.ctx, "Тест", "## Цель\nПроверка", next_step="Проверить")
         self.assertEqual(created["data"]["card_schema"], 2)
         self.tid = created["data"]["task_id"]
         updated = run_op(T.task_update, self.ctx, self.tid, created["data"]["card_sha256"],

@@ -25,6 +25,7 @@ description: Выполняй задачу по карточке, сохраня
    3. Запиши в раздел «Оставшаяся работа, блокеры и следующий шаг» фактическую модель и уровень усилий.
    4. Если на этапе execute владелец давал оценочные реплики, выполни обзор по навыку dialog-memory. Просьбу о рефлексии включи в сообщение с результатом. Если этап проекта завершается handoff, обзор выполняет handoff.
 6. Пройди нужный маршрут из раздела «Результат». Если результат опубликован, продолжи ingest.
+7. Когда выполнены все критерии готовности карточки, поставь задаче статус «Завершена» (task-card.md, «Статус задачи»).
 
 ## Расчёты
 
@@ -119,13 +120,14 @@ description: Выполняй задачу по карточке, сохраня
 - Шаг, который противоречит разделу карточки «Границы», не выполняй (task-card.md, «Приоритет разделов»).
 - Существенную смену цели, метода, данных, уровня, ограничений, области или допущений внеси в содержательные разделы и верни задачу в plan с нужным согласованием.
 - Для переноса по запросу владельца или при необходимости используй handoff.
+- Если работа остановилась до чьего-то ответа или действия, поставь статус «Ожидание», а после ответа — «В работе» (task-card.md, «Статус задачи»).
 
 **Завершение этапа проекта.**
 1. Сверь результат этапа с критерием готовности этапа.
-2. Отметь этап выполненным в разделе «Оставшаяся работа, блокеры и следующий шаг».
+2. Отметь этап выполненным в разделе «Оставшаяся работа, блокеры и следующий шаг». В пояснении статуса назови следующий этап.
 3. Сохрани handoff.
 4. Следующий этап начинай в новой сессии с чтения карточки и handoff.
 
 ## Используемые операции
 
-task_read, task_status, task_update, task_decision_add, task_decision_change, task_archive_read, task_file_read, task_file_create, task_file_patch, task_file_replace, calculation_run, calculation_read, result_update, result_add_attachment, result_accept, result_publish, result_export, web_search_run, web_record_read, web_record_check, web_page_fetch, web_page_read, web_page_excerpt_check; навыки query, plan, ingest, handoff, dialog-memory, decision и подключённые навыки внешних систем.
+task_read, task_status, task_set_status, task_update, task_decision_add, task_decision_change, task_archive_read, task_file_read, task_file_create, task_file_patch, task_file_replace, calculation_run, calculation_read, result_update, result_add_attachment, result_accept, result_publish, result_export, web_search_run, web_record_read, web_record_check, web_page_fetch, web_page_read, web_page_excerpt_check; навыки query, plan, ingest, handoff, dialog-memory, decision и подключённые навыки внешних систем.
