@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +50,23 @@ jobs:
       - name: Offline Codex CLI acceptance
         if: runner.os == 'macOS' && !cancelled()
         run: python -B tools/ci_step.py tools/ci_mac_cli.py
+      # Only the transfer needs the Windows fixture. Use the same Apple
+      # Silicon runner and allow a late producer to finish before retrying.
+      - uses: actions/download-artifact@v8
+        id: bundle
+        if: runner.os == 'macOS' && !cancelled()
+        continue-on-error: true
+        with:
+          name: training-base
+      - if: runner.os == 'macOS' && !cancelled() && steps.bundle.outcome == 'failure'
+        run: sleep 120
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'macOS' && !cancelled() && steps.bundle.outcome == 'failure'
+        with:
+          name: training-base
+      - name: Verify Windows Git bundle
+        if: runner.os == 'macOS' && !cancelled()
+        run: python -B tools/ci_step.py tools/mcp_project/tests/test_transfer.py verify base.bundle
 
   fixture:
     runs-on: windows-latest
@@ -69,19 +86,3 @@ jobs:
             base.bundle
             base.json
           retention-days: 1
-
-  transfer:
-    needs: fixture
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - run: python -m pip install -r tools/requirements.txt
-      - uses: actions/download-artifact@v8
-        with:
-          name: training-base
-      - run: python -B tools/ci_step.py tools/mcp_project/tests/test_transfer.py verify base.bundle
