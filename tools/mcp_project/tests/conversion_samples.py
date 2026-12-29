@@ -1,5 +1,8 @@
 """Независимые образцы PDF и EPUB для локальных проверок конвертера."""
 import json
+import os
+import platform
+from unittest.mock import patch
 import subprocess
 import tempfile
 import unittest
@@ -23,10 +26,13 @@ class ConversionCase(unittest.TestCase):
         self.raw = self.root / "raw"
         self.raw.mkdir()
         (self.root / "wiki").mkdir()
-        settings = load("project").project["conversion"]
+        with patch.dict(os.environ, AGENT_CHECKS="off"):
+            settings = load("project").project["conversion"]
         self.programs = {key: settings[key] for key in ("python", "pandoc")}
 
     def pdf(self):
+        if platform.system() == "Darwin" and platform.machine() == "x86_64":
+            self.skipTest("На Mac с Intel нет библиотеки чтения PDF")
         path = self.raw / "report.pdf"
         with pymupdf.open() as doc:
             for n in range(1, 6):

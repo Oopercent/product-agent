@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 
+WINDOWS = os.name == "nt"
 SERVERS = {"project": "mcp_project/project_server.py",
            "web_search": "mcp_web_search/web_search_server.py",
            "checker": "mcp_checker/checker_server.py",
@@ -48,7 +50,9 @@ def settings(path):
 def new_base(root, agent, args):
     if args not in ([], ["--example"]):
         sys.exit("new-base [--example]")
-    if root.exists() and (not root.is_dir() or any(root.iterdir())):
+    from wikicore.paths import mac_metadata
+    if root.exists() and (not root.is_dir() or any(
+            not mac_metadata(p.name) or not p.is_file() or p.is_symlink() for p in root.iterdir())):
         sys.exit("KNOWLEDGE_ROOT: нужна пустая папка, ничего не изменено")
     from wikicore import catalog, ledger, lintrules
     cfg = agent / "config"
@@ -61,7 +65,7 @@ def new_base(root, agent, args):
         (root / "workspace" / name).mkdir()
     shutil.copyfile(cfg / "lint.yaml", root / "workspace/config/lint.yaml")
     shutil.copyfile(cfg / "base.ignore", root / ".gitignore")
-    (root / ".gitattributes").write_bytes(b"* text=auto eol=lf\n")
+    (root / ".gitattributes").write_bytes(b"* -text\n")
     wiki = root / "wiki"
     (wiki / "log.md").write_bytes(ledger.LOG_HEADER.encode())
     (wiki / "SOURCES.md").write_bytes(ledger.render_sources({}))
@@ -74,10 +78,18 @@ def new_base(root, agent, args):
         shutil.copyfile(cfg / "Учебный документ.md", folder / "Учебный документ.md")
 
 
+def managed_link(link, target):
+    expected = link.is_junction() if WINDOWS else link.is_symlink()
+    return expected and link.resolve() == target
+
+
 def ensure_junction(link, target):
     if os.path.lexists(link):
-        if not link.is_junction() or link.resolve() != target:
-            sys.exit(f"Путь занят: {link}. Ожидается junction на {target}")
+        if not managed_link(link, target):
+            sys.exit(f"Путь занят: {link}. Ожидается ссылка на {target}")
+        return
+    if not WINDOWS:
+        link.symlink_to(target, target_is_directory=True)
         return
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                     "$ErrorActionPreference='Stop'; New-Item -ItemType Junction "
@@ -94,7 +106,7 @@ def write_json(path, data):
         sys.exit(f"Не удалось сохранить настройки {path}")
 
 
-def setup(agent, root, data):
+def setup(agent, root, data, machine=None):
     folder = agent / ".claude"
     local = folder / "settings.local.json"
     current = read(local) if local.exists() else {}
@@ -107,6 +119,10 @@ def setup(agent, root, data):
         env.pop(old, None)
     env.update({k: data[k] for k in REQUIRED[:2]})
     connections = read(agent / "config/connections.json")["mcpServers"]
+    if sys.platform == "darwin":
+        for name, server in connections.items():
+            server.update(command=data["AGENT_PYTHON"],
+                          args=["-B", str(Path(data["AGENT_ROOT"]) / "launch.py"), str(machine or agent / "machine.json"), name])
     state = folder / "extensions.json"
     previous = read(state) if state.exists() else {}
     for kind in ("ask", "allow"):
@@ -116,6 +132,9 @@ def setup(agent, root, data):
     if "AGENT_EXTENSION_ROOT" in data:
         ext = Path(data["AGENT_EXTENSION_ROOT"]).resolve(strict=True)
         spec = read(ext / "agent-extension.json")
+        if not shutil.which(spec["command"]):
+            sys.exit(f"Команда {spec['command']} не найдена. Установите программу или "
+                     "укажите полный путь к ней в command файла agent-extension.json.")
         name = spec["name"]
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in connections:
             sys.exit("Проверьте имя подключения")
@@ -163,9 +182,12 @@ def setup(agent, root, data):
         sys.exit("Не удалось установить подтверждения записи")
     for skill, target in previous.get("links", {}).items():
         link = folder / "skills" / skill
-        if link.parent == folder / "skills" and link.is_junction() and link.resolve() == Path(target):
+        if link.parent == folder / "skills" and managed_link(link, Path(target)):
             if active.get("links", {}).get(skill) != target:
-                link.rmdir()
+                if WINDOWS:
+                    link.rmdir()
+                else:
+                    link.unlink()
     exclude = agent / ".git/info/exclude"
     if exclude.is_file():
         patterns = exclude.read_text("utf8").splitlines()
@@ -205,6 +227,11 @@ def setup(agent, root, data):
     missing = (["AGENT_CHECKS=off"] if mode == "off" else
                absent("AGENT_CODEX", "AGENT_CODEX_HOME") if mode == "codex" else
                [] if os.getenv("ROUTERAI_API_KEY") else ["ROUTERAI_API_KEY"])
+    if sys.platform == "darwin":
+        if platform.machine() == "x86_64":
+            print("На Mac с Intel чтение PDF недоступно.")
+        if mode == "codex":
+            missing.append("сборка Codex для Mac не проверена. Выберите внешний API (AGENT_CHECKS=api)")
     show("Проверки, консультации, аудит и описание картинок (" + mode + ")", missing)
     for label, key in [("Поиск", "ROUTERAI_API_KEY_WEB"), ("Резервная загрузка", "FIRECRAWL_API_KEY")]:
         show(label, [] if os.getenv(key) else [key])
@@ -233,7 +260,7 @@ def main():
         if k not in data:
             env.pop(k, None)
     if name == "setup":
-        return setup(agent, root, data)
+        return setup(agent, root, data, Path(sys.argv[1]).absolute())
     if name == "web_search_codex":
         name = "web_search"
     if name == "wiki_ro":

@@ -12,7 +12,7 @@ from .fsutil import atomic_create, atomic_replace, canonical_json, file_lock, lo
 from .journal import JOURNAL_NAME, parse_journal
 from .ledger import append_records, dangling_intents, file_sha_or_none, parse_log, require_ok
 from .lintrules import Rules, is_wiki_page_name, load_rules
-from .paths import Vault
+from .paths import Vault, filename_key
 
 READ_LIMIT_CHARS = 32000
 
@@ -70,7 +70,7 @@ class Ctx:
     def page_name(self, page: str) -> str:
         if not isinstance(page, str) or not page.strip():
             raise OpError("invalid_argument", "page: ожидалось имя страницы")
-        name = page.strip()
+        name = filename_key(page.strip())
         if name.startswith("wiki/"):
             name = name[5:]
         if not name.endswith(".md"):

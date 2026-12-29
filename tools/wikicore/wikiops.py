@@ -27,7 +27,7 @@ from .lintcheck import body_lines_with, decision_pins_path
 from .lintversion import LINT_REVISION, current_lint
 from .markdown import PAGE_RE, SLUG_RE, PageFormatError, as_list, page_kind, parse_page, \
     split_frontmatter
-from .paths import _is_link_or_junction
+from .paths import _is_link_or_junction, filename_key, mac_metadata
 from .project_base import READ_LIMIT_CHARS, Ctx, make_cursor, read_cursor, reconcile_dangling, \
     version_of, write_page
 
@@ -57,6 +57,7 @@ def _source_path(ctx: Ctx, rel: str, *, must_exist=True) -> tuple[Path, str]:
 def source_scan(res, ctx: Ctx, paths=None, recursive=True):
     raw = ctx.vault.raw
     entries, sprob = parse_sources(ctx.sources_path)
+    recorded = {filename_key(name): name for name in entries}
     issues = list(sprob)
     complete = True
     scopes = []
@@ -88,6 +89,8 @@ def source_scan(res, ctx: Ctx, paths=None, recursive=True):
             issues.append(f"{ctx.vault.rel(d)}: недоступно ({type(e).__name__})")
             return
         for e in it:
+            if mac_metadata(e.name):
+                continue
             p = Path(e.path)
             if _is_link_or_junction(p):
                 complete = False
@@ -100,6 +103,8 @@ def source_scan(res, ctx: Ctx, paths=None, recursive=True):
                 files.append(p)
 
     for t in targets:
+        if any(mac_metadata(part) for part in t.relative_to(raw).parts):
+            continue
         if t.is_dir():
             walk(t)
         else:
@@ -112,6 +117,7 @@ def source_scan(res, ctx: Ctx, paths=None, recursive=True):
     items = []
     for p in files:
         rel = ctx.vault.rel(p)
+        rel = recorded.get(rel, rel)
         fmt = fmt_of(p)
         try:
             size = p.stat().st_size

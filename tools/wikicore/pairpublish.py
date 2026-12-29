@@ -76,7 +76,10 @@ def publish_pair(ctx,source,relative,digest,result,previous,*,review_approved=Fa
         atomic_create(plan_path,canonical_json(plan).encode())
     receipts=json.loads(receipt_path.read_text(encoding='utf-8')) if receipt_path.exists() else {}
     for item in plan['files']:
-        src=work/item['source']
+        src = work / item['source'].replace('\\', '/')
+        if not src.resolve().is_relative_to(work.resolve()) or not src.is_file():
+            raise OpError('operation_incomplete', 'План публикации ссылается на прежнюю папку. '
+                          'Завершите convert на исходном компьютере и перенесите готовую пару.')
         dst=ctx.vault.resolve_vault_rel(item['target'],[ctx.vault.raw],must_exist=False)
         if sha256_file(src)!=item['sha256'] or sha256_file(source)!=digest:
             raise OpError('version_conflict','входы публикации изменились')

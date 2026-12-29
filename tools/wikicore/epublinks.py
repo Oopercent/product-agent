@@ -130,8 +130,14 @@ def extract_links(text):
 
 
 def validate_bundle(directory, expected_ids=None):
+    from .paths import _is_link_or_junction, mac_metadata
     directory = Path(directory).resolve()
-    documents = {p.resolve(): p.read_text(encoding='utf-8') for p in directory.rglob('*') if p.suffix.lower() in ('.md', '.html', '.xhtml') and p.is_file()}
+    documents = {}
+    for p in directory.rglob('*'):
+        if _is_link_or_junction(p):
+            raise ValueError('Ссылка в папке EPUB запрещена')
+        if not mac_metadata(p.name) and p.suffix.lower() in ('.md', '.html', '.xhtml') and p.is_file():
+            documents[p.resolve()] = p.read_text(encoding='utf-8')
     parsed = {p: extract_links(text) for p, text in documents.items()}
     anchors = {p: set(ids) for p, (_, ids) in parsed.items()}
     # GFM implicit heading anchors (explicit EPUB ids remain case-sensitive).

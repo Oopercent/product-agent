@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 import re
 import stat
+import sys
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from .errors import OpError
@@ -20,6 +22,15 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
              "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"}
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
 MAX_REL_LEN = 400
+
+
+def mac_metadata(name):
+    return name == ".DS_Store" or name.startswith("._")
+
+
+def filename_key(name):
+    # Compare directory entries with Git names without changing stored records.
+    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
 
 
 def _is_link_or_junction(p: Path) -> bool:
@@ -127,7 +138,7 @@ class Vault:
 
     def rel(self, p: Path) -> str:
         """Путь относительно корня, с прямыми разделителями."""
-        return PurePosixPath(Path(p).relative_to(self.root).as_posix()).as_posix()
+        return filename_key(Path(p).relative_to(self.root).as_posix())
 
     def resolve_vault_rel(self, rel: str, allowed: list[Path], *, must_exist=False) -> Path:
         """Путь относительно корня, который должен попасть в одну из областей."""

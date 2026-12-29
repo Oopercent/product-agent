@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
+from testsupport.paths import clean_guarded_fixture
 import socket
 import sys
 import unittest
@@ -118,7 +118,7 @@ class Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(cls.root, ignore_errors=True)
+        clean_guarded_fixture(cls.root)
 
     def call(self, operation, iteration="main", **data):
         result = self.audit.result(operation, iteration, data)

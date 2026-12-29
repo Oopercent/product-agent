@@ -10,25 +10,52 @@ from .graphicsprovider import sum_usage,valid_path,batch_timeout,graphics_enable
 from .errors import OpError
 
 
-def complete_pair(ctx,state,work,settings,mode,allow_large=False,deadline=None,*,manual_retry=False,retry_failed=False,post=None):
+def complete_pair(ctx,state,work,settings,mode,allow_large=False,deadline=None,*,manual_retry=False,retry_failed=False,post=None,page_range=None):
     options=settings.get('graphics',{})
     model=graphics_model(options)
     asset_path=work/'assets-cache.json'
-    if asset_path.exists():
+    portable = state.get('portable', False)
+    if portable:
+        assets = None
+    elif asset_path.exists():
         assets=json.loads(asset_path.read_text(encoding='utf-8'))['result']['assets']
     elif (work/'assets-response.json').exists():
         assets=json.loads((work/'assets-response.json').read_text(encoding='utf-8'))['assets']
     else:
         return {'status':'completed','graphics_status':'not_processed','reason':'сохранённых рендеров нет; текст не пересчитан'}
+    stale = assets and any(Path(a['image']).parent not in (work, work/'graphics-assets')
+                           or Path(a['image']).is_symlink()
+                           or not Path(a['image']).is_file()
+                           or sha256_file(Path(a['image'])) != a['image_sha256']
+                           for a in assets)
+    if portable or stale:
+        from .conversiongraphics import prepare_assets
+        source = ctx.vault.resolve_vault_rel(state['original_path'], [ctx.vault.raw], must_exist=True)
+        published = [ctx.vault.resolve_vault_rel(p, [ctx.vault.raw], must_exist=True)
+                     for p in state['outputs']]
+        if source.suffix.lower() == '.epub':
+            index = source.with_suffix('') / (source.stem + '.md')
+            published.sort(key=lambda p: (p != index, p.name))
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            result = prepare_assets(source, work, settings, mode, page_range, deadline, published)
+        except (ValueError, OSError) as exc:
+            raise OpError('operation_incomplete', 'Не удалось подготовить картинки. Проверьте разделы '
+                          'страниц или ссылки EPUB и повторите convert: ' + str(exc)) from exc
+        if result['status'] != 'completed':
+            return result
+        assets = result['assets']
     if len(assets)>settings.get('max_graphics_per_file',400) and not allow_large:
         return {'status':'needs_confirmation','selected_images':len(assets)}
     files={}
     for rel in state['outputs']:
         p=ctx.vault.resolve_vault_rel(rel,[ctx.vault.raw],must_exist=True)
-        text=p.read_text(encoding='utf-8')
-        files[rel]={'path':p,'text':text,'before':sha256_file(p),'ids':{json.loads(m.group(1))['id'] for m in BLOCK.finditer(text)}}
+        text=p.read_bytes().decode('utf-8')
+        files[rel]={'path':p,'text':text,'before':sha256_file(p),'ids':{json.loads(m.group(1))['id'] for m in BLOCK.finditer(text.replace('\r\n', '\n'))}}
     missing=[]
     for a in assets:
+        if page_range and not page_range[0] <= a.get('page', a.get('chapter', 0)) <= page_range[1]:
+            continue
         if a['id'] not in set().union(*(f['ids'] for f in files.values())):
             missing.append(a)
     cache=ctx.vault.root/'workspace/conversion/enrichment-cache';blocks={};usage=[];failed=[];needed=[]
@@ -88,16 +115,24 @@ def complete_pair(ctx,state,work,settings,mode,allow_large=False,deadline=None,*
             if not block: continue
             if 'page' in a and len(files)==1:
                 marker=f"## Страница {a['page']}\n";start=updated.find(marker)
+                if start < 0:
+                    marker = marker.replace('\n', '\r\n')
+                    start = updated.find(marker)
                 if start<0: raise OpError('operation_incomplete','не найден раздел страницы',a['id'])
-                end=updated.find('\n## Страница ',start+len(marker));end=len(updated) if end<0 else end
+                end = updated.find('\n## Страница ', start + len(marker) - 1)
+                if end < 0:
+                    end = len(updated)
+                elif updated[end-1] == '\r':
+                    end -= 1
                 updated=updated[:end]+'\n'+block+updated[end:]
             elif 'file' in a and Path(a['file']).name==f['path'].name:
                 if updated.count(a['reference'])!=1: raise OpError('operation_incomplete','неоднозначная ссылка картинки',a['id'])
                 updated=updated.replace(a['reference'],a['reference']+'\n\n'+block,1)
         if updated!=f['text']:
             if sha256_file(f['path'])!=f['before']: raise OpError('version_conflict','md изменился')
-            from .graphicssummary import update_graphics_summary
-            updated=update_graphics_summary(updated)
+            if not portable and not stale and '\r' not in updated:
+                from .graphicssummary import update_graphics_summary
+                updated=update_graphics_summary(updated)
             atomic_replace(f['path'],updated.encode())
     return {'status':'completed','selected_images':len(assets),'added_descriptions':len(blocks),
             'graphics_status':'not_processed' if needed and not graphics_enabled(options) else 'completed',

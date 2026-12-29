@@ -187,7 +187,7 @@ def request_batch_codex(scope, items, model, options, *, runner=None, finder=Non
             raise ValueError("модель пачки не совпадает с моделью провайдера codex_cli")
         exe = (finder or MC.find_codex)(cs)
         if not exe:
-            return {"status": "disabled", "reason": "codex.exe не найден", "sent": False}
+            return {"status": "disabled", "reason": "Codex CLI не найден", "sent": False}
         if not (Path(cs.codex_home) / "auth.json").is_file():
             return {"status": "disabled", "reason": "нет входа Codex в отдельной папке настроек",
                     "sent": False}

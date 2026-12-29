@@ -708,7 +708,7 @@ def chat(svc, messages: list[dict], *, output_schema: dict | None = None,
                                            "error_type": "UnsupportedImage"})
     exe = finder(cs)
     if not exe:
-        return ModelReply("not_sent", detail="codex.exe не найден",
+        return ModelReply("not_sent", detail="Codex CLI не найден",
                           diagnostics={**base, "stage": "preflight", "error_type": "CliNotFound"})
     home = Path(cs.codex_home)
     if not (home / "auth.json").is_file():

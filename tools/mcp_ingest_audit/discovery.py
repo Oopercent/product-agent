@@ -6,7 +6,7 @@ import re
 
 from mcp_ingest_audit.common import AuditError, Settings, digest, require
 from wikicore.catalog import build
-from wikicore.conversion import pair_status
+from wikicore.conversion import load_state, pair_status
 from wikicore.extract import extract, fmt_of
 from wikicore.fsutil import sha256_bytes, sha256_file
 from wikicore.lintrules import load_rules
@@ -26,7 +26,10 @@ def provenance(settings, path, data):
         require(original.suffix.lower() in (".pdf", ".epub") and isinstance(sha, str)
                 and re.fullmatch(r"[0-9a-f]{64}", sha), "Некорректное происхождение")
         require(sha256_file(original) == sha, "Оригинал изменился")
-        status = pair_status(settings.root, settings.vault.rel(original), sha)
+        # A portable header identifies a usable pair, but does not prove publication.
+        relative = settings.vault.rel(original)
+        require(load_state(settings.root, relative) is not None, "Нет записи о публикации")
+        status = pair_status(settings.root, relative, sha)
         outputs = [settings.vault.resolve_vault_rel(p, [settings.vault.raw])
                    for p in status.get("converted_sources", [])]
         require(status.get("conversion_status") == "ready" and path in outputs, "Готовая пара не подтверждена")

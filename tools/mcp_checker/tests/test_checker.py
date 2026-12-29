@@ -18,6 +18,7 @@ FOCUSED = any(arg in sys.argv for arg in ("--web-basis-regression", "--budget-li
 FOCUSED_TMP = None
 if FOCUSED:
     import socket
+    from testsupport.paths import clean_guarded_fixture
 
     def no_network(*args, **kwargs):
         raise AssertionError("сеть заблокирована адресной проверкой")
@@ -27,7 +28,7 @@ if FOCUSED:
     for method in ("connect", "connect_ex", "bind", "sendto", "sendmsg"):
         if hasattr(socket.socket, method):
             setattr(socket.socket, method, no_network)
-    FOCUSED_TMP = Path(tempfile.mkdtemp(prefix="product-agent-test-"))
+    FOCUSED_TMP = Path(tempfile.mkdtemp(prefix="product-agent-test-")).resolve()
     tools_dir = Path(__file__).resolve().parents[2]
     vault_dir = Path(os.environ["KNOWLEDGE_ROOT"])
 
@@ -200,7 +201,7 @@ def focused_main():
                 web_citation_checks(FOCUSED_TMP / "web-citations")
                 web_page_checks(FOCUSED_TMP / "web-pages")
     finally:
-        shutil.rmtree(FOCUSED_TMP)
+        clean_guarded_fixture(FOCUSED_TMP)
     print(f"checks: {COUNT}, failed: {len(FAILS)}")
     sys.exit(1 if FAILS else 0)
 

@@ -38,7 +38,9 @@ class Build:
 def list_wiki_files(wiki: Path) -> list[str]:
     if not wiki.exists():
         return []
-    return sorted(e.name for e in os.scandir(wiki) if e.is_file(follow_symlinks=False))
+    from .paths import filename_key, mac_metadata
+    return sorted(filename_key(e.name) for e in os.scandir(wiki)
+                  if not mac_metadata(e.name) and e.is_file(follow_symlinks=False))
 
 
 def build(wiki: Path, rules: Rules) -> Build:

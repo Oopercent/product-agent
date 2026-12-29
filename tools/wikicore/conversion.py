@@ -84,10 +84,50 @@ def attach_pair_sources(root, sources):
                 break
 
 
+def portable_outputs(root, relative_path, digest):
+    """Recognize only adjacent published files. Never follow original_file from Markdown."""
+    from .paths import Vault, filename_key, mac_metadata
+    vault = Vault(root)
+    try:
+        source = vault.resolve_vault_rel(relative_path, [vault.raw], must_exist=True)
+        if source.suffix.lower() == ".pdf":
+            candidates = [Path(str(source) + ".md")]
+        else:
+            book = vault.resolve_vault_rel(Path(relative_path).with_suffix("").as_posix(),
+                                           [vault.raw], must_exist=True)
+            index = book / (source.stem + ".md")
+            chapters = sorted(p for p in book.glob("*.md")
+                              if filename_key(p.name) != filename_key(index.name) and not mac_metadata(p.name))
+            if not chapters:
+                return []
+            candidates = [index, *chapters]
+        outputs = []
+        for candidate in candidates:
+            rel = vault.rel(candidate)
+            path = vault.resolve_vault_rel(rel, [vault.raw], must_exist=True)
+            if not path.is_file():
+                return []
+            with path.open("rb") as stream:
+                lines = stream.read(16384).splitlines()
+            if not lines or lines[0] != b"---" or b"---" not in lines[1:]:
+                return []
+            header = lines[1:lines.index(b"---", 1)]
+            hashes = [line for line in header if line.startswith(b"original_sha256:")]
+            if hashes != [b"original_sha256: " + digest.encode("ascii")]:
+                return []
+            outputs.append(rel)
+        return outputs
+    except (OSError, OpError):
+        return []
+
+
 def pair_status(root, relative_path, original_sha):
     """Только чтение; хеши md не используют для решения о перегенерации."""
     state = load_state(root, relative_path)
     if state is None:
+        outputs = portable_outputs(root, relative_path, original_sha)
+        if outputs:
+            return {"conversion_status": "ready", "converted_sources": outputs}
         return {"conversion_status": "required", "reason": "нет учтённой пары"}
     if state["original_sha256"] != original_sha:
         return {"conversion_status": "required", "reason": "оригинал изменился"}
@@ -96,7 +136,9 @@ def pair_status(root, relative_path, original_sha):
     if state["status"] != "completed":
         return {"conversion_status": "pending", "reason": "конвертация не завершена"}
     outputs = state.get("outputs", [])
-    if not outputs or any(not (Path(root) / p).is_file() for p in outputs):
+    from .paths import Vault
+    vault = Vault(root)
+    if not outputs or any(not vault.resolve_vault_rel(p, [vault.raw]).is_file() for p in outputs):
         return {"conversion_status": "required", "reason": "файл пары отсутствует"}
     return {"conversion_status": "ready", "converted_sources": outputs}
 

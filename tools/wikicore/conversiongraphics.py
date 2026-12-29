@@ -12,12 +12,14 @@ from .graphicsprovider import sum_usage,valid_path,asset_options,batch_timeout,g
 from .conversion import WORKERS_DIR, worker_env
 
 
-def finalize_graphics(ctx,source,work,settings,mode,page_range=None,*,manual_retry=False,post=None,deadline=None,retry_failed=False,allow_large=False):
+def prepare_assets(source,work,settings,mode,page_range,deadline,published=None):
     options=settings.get('graphics',{})
-    model=graphics_model(options)
     inp=work/'assets-request.json';out=work/'assets-response.json'
     # Настройки поставщика (codex_cli) не нужны подготовке рендеров и не меняют ключ её кэша.
     req={'source':str(source),'work_dir':str(work),'mode':mode,'page_range':page_range,'graphics':asset_options(options)}
+    if published:
+        req['published'] = [str(p) for p in published]
+        req['hashes'] = [sha256_bytes(p.read_bytes()) for p in published]
     atomic_replace(inp,canonical_json(req).encode())
     worker=WORKERS_DIR/'graphics_assets_worker.py'
     if deadline is not None and deadline-time.monotonic()<15:
@@ -29,7 +31,9 @@ def finalize_graphics(ctx,source,work,settings,mode,page_range=None,*,manual_ret
     manifest=work/'assets-cache.json'
     saved=json.loads(manifest.read_text(encoding='utf-8')) if manifest.exists() else None
     reusable=saved and saved.get('key')==manifest_key and all(
-        Path(a['image']).is_file() and sha256_file(Path(a['image']))==a['image_sha256']
+        Path(a['image']).parent == work/'graphics-assets'
+        and Path(a['image']).is_file() and not Path(a['image']).is_symlink()
+        and sha256_file(Path(a['image']))==a['image_sha256']
         for a in saved['result'].get('assets',[]))
     if reusable:
         assets_result=saved['result']
@@ -45,6 +49,15 @@ def finalize_graphics(ctx,source,work,settings,mode,page_range=None,*,manual_ret
         atomic_replace(manifest,canonical_json({'key':manifest_key,'result':assets_result}).encode())
     if assets_result['status']!='completed':
         raise ValueError('подготовка графики: '+assets_result.get('reason','worker failed'))
+    return assets_result
+
+
+def finalize_graphics(ctx,source,work,settings,mode,page_range=None,*,manual_retry=False,post=None,deadline=None,retry_failed=False,allow_large=False):
+    options=settings.get('graphics',{})
+    model=graphics_model(options)
+    assets_result=prepare_assets(source,work,settings,mode,page_range,deadline)
+    if assets_result['status'] != 'completed':
+        return assets_result
     assets=assets_result['assets']
     if len(assets)>settings.get('max_graphics_per_file',400) and not allow_large:
         return {'status':'needs_confirmation','selected_images':len(assets),'limit':settings.get('max_graphics_per_file',400)}

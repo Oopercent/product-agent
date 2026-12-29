@@ -10,6 +10,8 @@ import os
 import subprocess
 import sys
 import time
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,9 +37,13 @@ def main() -> int:
         name = path.relative_to(HERE).as_posix()
         start = time.monotonic()
         try:
-            proc = subprocess.run([sys.executable, "-B", str(path)], cwd=path.parent, env=env,
-                                  capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=TIMEOUT)
+            # Keep the standalone audit log separate from earlier/manual test runs.
+            isolated = path.name == "test_audit.py"
+            with tempfile.TemporaryDirectory(prefix="pa-audit-") if isolated else nullcontext() as tmp:
+                child = dict(env, TMPDIR=tmp, TEMP=tmp, TMP=tmp) if tmp else env
+                proc = subprocess.run([sys.executable, "-B", str(path)], cwd=path.parent, env=child,
+                                      capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=TIMEOUT)
             code, output = proc.returncode, proc.stdout + proc.stderr
         except subprocess.TimeoutExpired:
             code, output = -1, f"timeout {TIMEOUT} s"

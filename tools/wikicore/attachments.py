@@ -5,7 +5,7 @@ import os
 from pathlib import Path, PurePosixPath
 
 from .markdown import IMAGE_SUFFIXES
-from .paths import _is_link_or_junction
+from .paths import _is_link_or_junction, filename_key, mac_metadata
 
 ATTACHMENT_LIMITATION = (
     "вложения: проверяется наличие и однозначность пути, содержимое изображений "
@@ -40,11 +40,13 @@ class AttachmentResolver:
 
                 for directory, dirs, files in os.walk(self.raw, followlinks=False, onerror=walk_error):
                     base = Path(directory)
-                    dirs[:] = sorted(d for d in dirs if self._safe(base / d))
+                    dirs[:] = sorted(d for d in dirs if not mac_metadata(d) and self._safe(base / d))
                     for name in sorted(files):
+                        if mac_metadata(name):
+                            continue
                         p = base / name
                         if p.suffix.lower() in IMAGE_SUFFIXES and self._safe(p) and p.is_file():
-                            names.setdefault(name, []).append(p)
+                            names.setdefault(filename_key(name), []).append(p)
             self._names = names
         return self._names
 
@@ -59,7 +61,7 @@ class AttachmentResolver:
             return None, f"неподдерживаемое вложение (ожидается PNG/SVG/JPEG): {target}"
         try:
             if "/" not in target:
-                candidates = self._index().get(target, [])
+                candidates = self._index().get(filename_key(target), [])
             elif target.startswith("raw/"):
                 candidates = [self.root / target]
             else:
@@ -68,7 +70,7 @@ class AttachmentResolver:
                 candidates = [s.parent / target for s in candidates]
             if any(not self._safe(p) for p in candidates):
                 return None, f"путь вложения выходит за raw или содержит ссылку/junction: {target}"
-            found = sorted({p.resolve().relative_to(self.root).as_posix()
+            found = sorted({filename_key(p.resolve().relative_to(self.root).as_posix())
                             for p in candidates if p.is_file()})
         except (OSError, RuntimeError, ValueError) as e:
             return None, f"не удалось проверить вложение {target}: {type(e).__name__}"

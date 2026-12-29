@@ -14,5 +14,6 @@
 .tmp-*
 *.tmp
 .DS_Store
+._*
 Thumbs.db
 desktop.ini

@@ -24,14 +24,18 @@ def prepare(request):
     long_side=options.get('max_long_side_px',1400)
     assets=[]
     if source.suffix.lower()=='.pdf':
-        text_result=json.loads((work/'progress.json').read_text(encoding='utf-8'))
-        if text_result['status']!='text_complete':
-            raise ValueError('PDF текст не завершён')
+        if request.get('published'):
+            batches = [Path(request['published'][0])]
+        else:
+            text_result=json.loads((work/'progress.json').read_text(encoding='utf-8'))
+            if text_result['status']!='text_complete':
+                raise ValueError('PDF текст не завершён')
+            batches = sorted(work.glob('batch-*.md'))
         # Отдельные сохранённые пачки уже содержат разделители страниц.
         texts={}
-        for file in sorted(work.glob('batch-*.md')):
-            for number,text in re.findall(r'^## Страница (\d+)\n\n(.*?)(?=^## Страница \d+\n|\Z)',file.read_text(encoding='utf-8'),re.M|re.S):
-                texts[int(number)]=text.rstrip('\n')
+        for file in batches:
+            for number,text in re.findall(r'^## Страница (\d+)\n(.*?)(?=^## Страница \d+\n|\Z)',file.read_text(encoding='utf-8'),re.M|re.S):
+                texts[int(number)]=text.removeprefix('\n').rstrip('\n')
         with pymupdf.open(source) as doc:
             for number in range(1,len(doc)+1):
                 if not start<=number<=end:
@@ -40,16 +44,23 @@ def prepare(request):
                 if not selection['selected']:
                     continue
                 image=check_path(output/f'p{number:04d}.png')
+                if image.is_symlink():
+                    raise ValueError('Ссылка вместо изображения PDF')
                 if not image.exists():
                     atomic_create(image,render(page,long_side).tobytes('png'))
                 assets.append({'id':f'pdf-{number}','page':number,'image':str(image),
                     'image_sha256':sha256_file(image),'media_type':'image/png','text':texts[number],
                     'selection':selection,'values_absent':not bool(re.search(r'\d',texts[number]))})
     else:
-        progress=json.loads((work/'progress.json').read_text(encoding='utf-8'))
-        if progress['status']!='text_complete':
-            raise ValueError('EPUB текст не завершён')
-        chapters=[Path(p) for p in progress['outputs'][1:]]
+        if request.get('published'):
+            chapters = [Path(p) for p in request['published'][1:]]
+            book = source.with_suffix('')
+        else:
+            progress=json.loads((work/'progress.json').read_text(encoding='utf-8'))
+            if progress['status']!='text_complete':
+                raise ValueError('EPUB текст не завершён')
+            chapters=[Path(p) for p in progress['outputs'][1:]]
+            book = work/'book'
         for chapter_number,path in enumerate(chapters,1):
             if not start<=chapter_number<=end or mode=='off':
                 continue
@@ -62,7 +73,7 @@ def prepare(request):
                 if url.scheme or url.netloc:
                     raise ValueError('внешнее изображение EPUB не передаётся автоматически')
                 original=(path.parent/unquote(url.path)).resolve()
-                if not original.is_relative_to((work/'book').resolve()) or not original.is_file():
+                if not original.is_relative_to(book.resolve()) or not original.is_file():
                     raise ValueError('отсутствует безопасная локальная картинка EPUB: '+href)
                 # PyMuPDF открывает raster/svg для нормализации в PNG; исходник media не меняется.
                 with pymupdf.open(original) as image_doc:
@@ -75,6 +86,10 @@ def prepare(request):
                         continue
                     identity=f'epub-{chapter_number}-{index+1}'
                     target=check_path(output/(identity+'.png'))
+                    if request.get('published'):
+                        target = check_path(output/(sha256_file(original)[:24]+'.png'))
+                    if target.is_symlink():
+                        raise ValueError('Ссылка вместо изображения EPUB')
                     if not target.exists():
                         atomic_create(target,render(p,long_side).tobytes('png'))
                 before=text[:match.start()].split('\n\n')[-1]

@@ -33,7 +33,10 @@ def basis(refs):
 
 def published(root):
     refs = set()
+    from .paths import mac_metadata
     for path in (root / "raw").rglob("*"):
+        if mac_metadata(path.name):
+            continue
         if path.is_file() and path.resolve().is_relative_to(root / "raw"):
             refs.update(references(path))
     for path in (root / "workspace/tasks").glob("*/task_card.md"):

@@ -22,6 +22,9 @@ def _check_convert_args(ctx, path, expected_sha256, max_batches, mode, page_rang
     relative = ctx.vault.rel(source)
     if source.suffix.lower() not in ('.pdf', '.epub'):
         raise OpError('unsupported_format', 'convert поддерживает только PDF/EPUB')
+    import platform
+    if source.suffix.lower() == '.pdf' and platform.system() == 'Darwin' and platform.machine() == 'x86_64':
+        raise OpError('dependency_unavailable', 'На Mac с Intel чтение PDF недоступно')
     settings = getattr(ctx, 'conversion', {})
     if not settings:
         raise OpError('dependency_unavailable', 'конвертация не настроена')
@@ -76,7 +79,7 @@ def _redescribe(res, ctx, relative, previous, digest, status, settings, page_ran
 
 def _complete_ready_pair(res, ctx, source, relative, previous, digest, status, settings,
                          selected_mode, allow_large, deadline, manual_retry=False,
-                         retry_failed=False):
+                         retry_failed=False, page_range=None):
     """Пара уже опубликована: проверка ссылок EPUB и дополнение недостающей графики."""
     if source.suffix.lower() == '.epub':
         from .epublinks import validate_bundle
@@ -90,7 +93,7 @@ def _complete_ready_pair(res, ctx, source, relative, previous, digest, status, s
         from .paircompletion import complete_pair
         completed=complete_pair(ctx,previous,state_dir(ctx.vault.root,relative)/digest,
                                 settings,selected_mode,allow_large,deadline,
-                                manual_retry=manual_retry,retry_failed=retry_failed)
+                                manual_retry=manual_retry,retry_failed=retry_failed,page_range=page_range)
         res.data.update(completed)
     else:
         res.data['status']='completed'
@@ -231,11 +234,19 @@ def convert(res, ctx, path, expected_sha256, *, max_batches=1, mode=None,
     if problem and selected_mode != "off":
         res.warn(problem + ". Конвертация без описаний картинок.")
         selected_mode = "off"
+    work_dir = state_dir(ctx.vault.root, relative) / digest
+    for target in (work_dir / 'graphics-assets', work_dir / 'assets-cache.json',
+                   work_dir / 'assets-response.json', work_dir.parent / 'state.json'):
+        ctx.vault.resolve_in(ctx.vault.workspace, target.relative_to(ctx.vault.workspace).as_posix())
     with file_lock(lock_path_for(ctx.vault.root, 'conversion-' + relative)):
         status = pair_status(ctx.vault.root, relative, digest)
         if action not in ('convert','redescribe'):
             raise OpError('invalid_argument','action: convert/redescribe')
         previous = load_state(ctx.vault.root, relative)
+        if previous is None and status['conversion_status'] == 'ready':
+            # Only in memory. A header does not grant permission to replace a publication.
+            previous = {'original_path': relative, 'original_sha256': digest,
+                        'outputs': status['converted_sources'], 'portable': True}
         if action == 'redescribe':
             _redescribe(res, ctx, relative, previous, digest, status, settings, page_range,
                         confirmed_blocks)
@@ -243,7 +254,7 @@ def convert(res, ctx, path, expected_sha256, *, max_batches=1, mode=None,
         if status['conversion_status'] == 'ready':
             _complete_ready_pair(res, ctx, source, relative, previous, digest, status, settings,
                                  selected_mode, allow_large, deadline,
-                                 manual_retry=manual_retry, retry_failed=retry_failed)
+                                 manual_retry=manual_retry, retry_failed=retry_failed, page_range=page_range)
             return
         # Промежуточные пачки не должны терять принадлежность файлов прошлой версии.
         if previous and previous.get('status') != 'completed':

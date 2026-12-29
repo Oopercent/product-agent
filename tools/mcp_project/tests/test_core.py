@@ -121,14 +121,17 @@ def test_paths(tmp: Path):
           "not_found")
     # junction внутрь raw, указывающий наружу
     j = root / "raw" / "jn"
-    r = subprocess.run(["cmd", "/c", "mklink", "/J", str(j), str(outside)],
-                       capture_output=True, text=True)
-    if r.returncode == 0:
-        check("junction rejected", err_code(v.resolve_in, v.raw, "jn/secret.md") ==
-              "path_forbidden")
-        check("junction dir rejected", err_code(v.resolve_in, v.raw, "jn") == "path_forbidden")
+    if os.name == "nt":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(j), str(outside)],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            check("junction rejected", err_code(v.resolve_in, v.raw, "jn/secret.md") ==
+                  "path_forbidden")
+            check("junction dir rejected", err_code(v.resolve_in, v.raw, "jn") == "path_forbidden")
+        else:
+            print("SKIP junction:", r.stdout.strip(), r.stderr.strip())
     else:
-        print("SKIP junction:", r.stdout.strip(), r.stderr.strip())
+        print("SKIP junction: только Windows")
     try:
         os.symlink(outside / "secret.md", root / "raw" / "ln.md")
         check("symlink rejected", err_code(v.resolve_in, v.raw, "ln.md") == "path_forbidden")

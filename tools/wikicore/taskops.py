@@ -957,7 +957,10 @@ def task_file_replace(res, ctx, task_id, relative_path, expected_sha256, content
 
 
 def _result_file_warning(card: Card, rel: str) -> str | None:
-    if any(f.get("relative_name") == rel for f in (card.result.get("files") or [])):
+    import sys
+    def key(name):
+        return name.casefold() if sys.platform == "darwin" and name else name
+    if any(key(f.get("relative_name")) == key(rel) for f in (card.result.get("files") or [])):
         return ("файл входит в зафиксированный комплект: версия комплекта изменилась, "
                 "прежнее принятие её не подтверждает; нужен result_update")
     return None
@@ -1048,6 +1051,13 @@ def _kill_tree(p: subprocess.Popen):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True,
                            timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        import signal
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+            return
+        except OSError:
             pass
     try:
         p.kill()
@@ -1237,7 +1247,8 @@ def _start_calc(res, ctx, task_id, d, card_sha256, spec, in_meta, cmd, work, env
         res.done("копии скрипта и входов")
         started = utc_now_iso()
         proc = subprocess.Popen(cmd, cwd=str(work), env=env, stdin=subprocess.DEVNULL,
-                                stdout=fo, stderr=fe, creationflags=flags)
+                                stdout=fo, stderr=fe, creationflags=flags,
+                                start_new_session=os.name != "nt")
     return rec_dir, plan_sha, started, proc
 
 

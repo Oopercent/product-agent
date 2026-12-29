@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
+from testsupport.paths import clean_guarded_fixture
 import socket
 import sys
 import tempfile
@@ -16,7 +16,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 TOOLS = Path(__file__).resolve().parents[2]
 VAULT = Path(os.environ["KNOWLEDGE_ROOT"])
-TMP = Path(tempfile.mkdtemp(prefix="product-agent-attachments-"))
+TMP = Path(tempfile.mkdtemp(prefix="product-agent-attachments-")).resolve()
 tempfile.tempdir = str(TMP)
 
 
@@ -239,4 +239,4 @@ if __name__ == "__main__":
             tests()
         print(f"checks: {COUNT}, failed: 0")
     finally:
-        shutil.rmtree(TMP)
+        clean_guarded_fixture(TMP)

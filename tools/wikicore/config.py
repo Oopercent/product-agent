@@ -181,6 +181,9 @@ CODEX_KEYS = {"protocol", "model", "reasoning_effort", "codex_home", "context_wi
 def _abs_path(v: Any, where: str) -> str:
     """Абсолютный путь; допускаются переменные окружения вида %LOCALAPPDATA%."""
     raw = _str(v, where)
+    if os.name != "nt":
+        raw = re.sub(r"%([A-Za-z_][A-Za-z_0-9]*)%",
+                     lambda m: os.environ.get(m[1], m[0]), raw)
     expanded = os.path.expandvars(raw)
     if "%" in expanded or "$" in expanded or not Path(expanded).is_absolute():
         raise ConfigError(f"{where}: ожидался абсолютный путь (переменные окружения "

@@ -40,6 +40,9 @@ def redescribe(ctx,relative,state,work,settings,page_range=None,confirmed_blocks
         files.append({'path':path,'relative':rel,'text':text,'sha256':sha256_file(path),'ids':selected})
         for identity in selected:
             asset=assets[identity]
+            if not Path(asset['image']).is_file():
+                raise OpError('operation_incomplete', 'Изображение осталось на другом компьютере. '
+                              'Запустите convert для дополнения пары и повторите переописание.')
             items.append({'id':f'{rel}#{identity}','block_id':identity,'asset':asset,
                           'data':Path(asset['image']).read_bytes(),'text':asset['text']})
     output={'status':'completed','selected_images':len(items),'model':model,'checks':[],'files':[]}

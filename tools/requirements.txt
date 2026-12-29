@@ -1,4 +1,4 @@
-# Зависимости серверов и расчётов для Python 3.13 под Windows.
+# Зависимости серверов и расчётов для Python 3.13 для Windows и macOS.
 # Установка: <python> -m pip install -r requirements.txt
 fastmcp==4.1.4
 markdown-it-py==4.2.0

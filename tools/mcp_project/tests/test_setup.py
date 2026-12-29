@@ -26,11 +26,11 @@ class SetupTests(unittest.TestCase):
             path = self.agent / ext
             path.mkdir()
             launch.write_json(path / "agent-extension.json", dict(
-                name="demo", ask=["write"], allow=[], skills=[], command="python", args=["demo.py"]))
+                name="demo", ask=["write"], allow=[], skills=[], command=sys.executable, args=["demo.py"]))
             (path / "demo.py").touch()
 
     def apply_setup(self, base="base", ext="ext"):
-        data = dict(AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(self.agent / base), AGENT_CHECKS="off")
+        data = dict(AGENT_PYTHON=sys.executable, AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(self.agent / base), AGENT_CHECKS="off")
         if ext:
             data["AGENT_EXTENSION_ROOT"] = str(self.agent / ext)
         with patch.object(launch, "ensure_junction"), patch("builtins.print"):
@@ -39,6 +39,89 @@ class SetupTests(unittest.TestCase):
 
     def paths(self, *names):
         return [str(self.agent / name) for name in names]
+
+    def test_real_links(self):
+        for name in ("ext", "other"):
+            ext = self.agent / name
+            spec = launch.read(ext / "agent-extension.json")
+            spec["skills"] = ["demo"]
+            launch.write_json(ext / "agent-extension.json", spec)
+            target = ext / ".claude/skills/demo"
+            target.mkdir(parents=True)
+            (target / "SKILL.md").touch()
+        link = self.folder / "skills/demo"
+        data = dict(AGENT_PYTHON=sys.executable, AGENT_ROOT=str(self.agent),
+                    KNOWLEDGE_ROOT=str(self.agent / "base"), AGENT_CHECKS="off")
+
+        def setup(ext):
+            args = dict(data)
+            if ext:
+                args["AGENT_EXTENSION_ROOT"] = str(self.agent / ext)
+            launch.setup(self.agent, self.agent / "base", args)
+
+        with patch("builtins.print"):
+            for name in ("ext", "ext", "other"):
+                setup(name)
+                self.assertEqual(link.resolve(), self.agent / name / ".claude/skills/demo")
+            setup(None)
+            self.assertFalse(launch.os.path.lexists(link))
+            link.mkdir()
+            with self.assertRaises(SystemExit):
+                setup("ext")
+            self.assertTrue(link.is_dir())
+            link.rmdir()
+            launch.ensure_junction(link, self.agent / "other")
+            with self.assertRaises(SystemExit):
+                setup("ext")
+            self.assertEqual(link.resolve(), self.agent / "other")
+
+    def test_mac_servers(self):
+        import asyncio
+        from fastmcp import Client
+        from fastmcp.client.transports.stdio import StdioTransport
+
+        root = self.agent / "base"
+        launch.new_base(root, SOURCE, [])
+        machine = self.agent / "machine.json"
+        data = dict(AGENT_ROOT=str(SOURCE), KNOWLEDGE_ROOT=str(root),
+                    AGENT_PYTHON=sys.executable, AGENT_CHECKS="off",
+                    AGENT_CONFIG=str(SOURCE / "config/servers.yaml"),
+                    AGENT_AUDIT_CONFIG=str(SOURCE / "config/ingest-audit.yaml"))
+        launch.write_json(machine, data)
+        with patch.object(sys, "platform", "darwin"), patch.object(launch, "ensure_junction"):
+            launch.setup(self.agent, root, data)
+
+        async def check():
+            for server in launch.read(self.agent / ".mcp.json")["mcpServers"].values():
+                transport = StdioTransport(command=server["command"], args=server["args"], keep_alive=False)
+                async with Client(transport) as client:
+                    self.assertTrue(await client.list_tools())
+
+        asyncio.run(check())
+
+    def test_missing_command(self):
+        spec = self.agent / "ext/agent-extension.json"
+        launch.write_json(spec, dict(launch.read(spec), command="missing-extension-program"))
+        with self.assertRaisesRegex(SystemExit, "missing-extension-program"):
+            self.apply_setup()
+
+    def test_mac(self):
+        with patch.object(sys, "platform", "darwin"), patch.object(launch.platform, "machine", return_value="x86_64"), \
+                patch("builtins.print") as output, patch.object(launch, "ensure_junction"):
+            launch.setup(self.agent, self.agent / "base", dict(
+                AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(self.agent / "base"),
+                AGENT_CHECKS="codex", AGENT_PYTHON=sys.executable))
+        servers = launch.read(self.agent / ".mcp.json")["mcpServers"]
+        self.assertEqual(len(servers), 4)
+        for name, spec in servers.items():
+            self.assertEqual(spec["command"], sys.executable)
+            self.assertEqual(spec["args"], ["-B", str(self.agent / "launch.py"),
+                                            str(self.agent / "machine.json"), name])
+        self.assertIn("не проверена", str(output.call_args_list))
+        self.assertIn("Intel", str(output.call_args_list))
+        with patch.object(launch, "WINDOWS", False), patch.object(Path, "symlink_to") as create:
+            launch.ensure_junction(self.agent / "link", self.folder)
+            create.assert_called_once_with(self.folder, target_is_directory=True)
 
     def test_manual(self):
         self.apply_setup()
