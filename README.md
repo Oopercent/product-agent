@@ -54,7 +54,7 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 
 ## Настройка на Mac
 
-На Mac с Intel чтение PDF недоступно. На любом Mac для проверок пока выбери внешний API или отключи проверки. Сборка Codex для Mac ещё не проверена.
+На Mac с Apple Silicon для проверок можно использовать Codex или внешний API. На Mac с Intel чтение PDF недоступно, а сборку Codex для Intel пока не проверяли. Для проверок на Intel выбери внешний API.
 
 1. Установи Claude Code, Git и [Python 3.13](https://www.python.org/downloads/macos/). Для EPUB установи [Pandoc](https://pandoc.org/installing.html). Открой «Терминал» и выполни команды по очереди.
 
@@ -76,7 +76,7 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
    .venv/bin/python -B launch.py machine.json new-base
    ```
 
-4. Оставь `"AGENT_CHECKS": "off"` или настрой [внешний API](#вариант-с-внешним-api) и [ключи](#ключи-доступа). Затем выполни настройку. Её можно повторять.
+4. Настрой [Codex](#вариант-с-codex) на Apple Silicon или [внешний API](#вариант-с-внешним-api) и [ключи](#ключи-доступа) на любом Mac. Чтобы отключить проверки, оставь `"AGENT_CHECKS": "off"`. Затем выполни настройку. Её можно повторять.
 
    ```sh
    .venv/bin/python -B launch.py machine.json setup
@@ -159,7 +159,11 @@ Claude Code нужен всегда: он ведёт базу и общаетс�
 
 ### Вариант с Codex
 
-На Mac этот шаг пока пропусти. После проверки сборки укажи в `AGENT_CODEX` полный путь к `codex`, в `AGENT_CODEX_HOME` — отдельную папку вне базы и агента. Для входа в отдельном окне Терминала из папки агента выполни команды ниже и закрой окно.
+На Mac с Intel перейди к [внешнему API](#вариант-с-внешним-api). На Mac с Apple Silicon выполни следующие шаги.
+
+1. Скачай у OpenAI [codex-package-aarch64-apple-darwin.tar.gz версии 0.180.0-alpha.5.1](https://github.com/openai/codex/releases/download/rust-v0.180.0-alpha.5.1/codex-package-aarch64-apple-darwin.tar.gz). Распакуй весь архив в отдельную постоянную папку. Оставь файл `codex` вместе с остальными файлами поставки.
+2. В `machine.json` укажи в `AGENT_CODEX` полный путь к распакованному файлу `codex`. Чтобы скопировать путь, выдели файл в Finder и нажми Option + Command + C. В `AGENT_CODEX_HOME` укажи отдельную папку для входа вне базы и агента. Выбери `"AGENT_CHECKS": "codex"`.
+3. Для входа открой отдельное окно Терминала в папке агента, выполни команды ниже и закрой окно.
 
 ```sh
 export CODEX_HOME="$(.venv/bin/python -c 'import json; print(json.load(open("machine.json"))["AGENT_CODEX_HOME"])')"

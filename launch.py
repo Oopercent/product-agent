@@ -230,8 +230,8 @@ def setup(agent, root, data, machine=None):
     if sys.platform == "darwin":
         if platform.machine() == "x86_64":
             print("На Mac с Intel чтение PDF недоступно.")
-        if mode == "codex":
-            missing.append("сборка Codex для Mac не проверена. Выберите внешний API (AGENT_CHECKS=api)")
+        if mode == "codex" and platform.machine() != "arm64":
+            missing.append("сборка Codex для этого Mac не проверена. Выберите внешний API (AGENT_CHECKS=api)")
     show("Проверки, консультации, аудит и описание картинок (" + mode + ")", missing)
     for label, key in [("Поиск", "ROUTERAI_API_KEY_WEB"), ("Резервная загрузка", "FIRECRAWL_API_KEY")]:
         show(label, [] if os.getenv(key) else [key])

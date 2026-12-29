@@ -123,6 +123,22 @@ class SetupTests(unittest.TestCase):
             launch.ensure_junction(self.agent / "link", self.folder)
             create.assert_called_once_with(self.folder, target_is_directory=True)
 
+    def test_mac_apple_silicon_codex(self):
+        data = dict(AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(self.agent / "base"),
+                    AGENT_CHECKS="codex", AGENT_PYTHON=sys.executable,
+                    AGENT_CODEX=sys.executable, AGENT_CODEX_HOME=str(self.agent))
+        with patch.object(sys, "platform", "darwin"), patch.object(launch.platform, "machine", return_value="arm64"), \
+                patch("builtins.print") as output, patch.object(launch, "ensure_junction"):
+            launch.setup(self.agent, self.agent / "base", data)
+            self.assertNotIn("не проверена", str(output.call_args_list))
+            self.assertNotIn("Intel", str(output.call_args_list))
+            output.assert_any_call("Проверки, консультации, аудит и описание картинок (codex)", "включено")
+            output.reset_mock()
+            del data["AGENT_CODEX"]
+            launch.setup(self.agent, self.agent / "base", data)
+            output.assert_any_call("Проверки, консультации, аудит и описание картинок (codex)",
+                                   "отключено, проверьте AGENT_CODEX")
+
     def test_manual(self):
         self.apply_setup()
         local = launch.read(self.local)
