@@ -28,7 +28,7 @@ def annotate(name, output):
             line = "[redacted]"
         line = re.sub(r"[a-zA-Z0-9_+/=-]{36,}", "[redacted]", line)
         line = re.sub(r"(?i)(?:[a-z]:)?[/\\]+(?:users|home)[/\\]+[^/\\]+", "~", line)
-        lines.append(line[:350])
+        lines.append(line if len(line) <= 900 else line[:300] + " ... " + line[-580:])
     message = "\n".join(lines) or "No test output"
     message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::error title={name}::{message}", flush=True)

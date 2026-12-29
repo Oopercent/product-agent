@@ -33,7 +33,8 @@ def main():
         sys.exit("Requires a clean GitHub Actions checkout")
     # Windows runners may expose the same temp directory via an 8.3 alias.
     # Give fixture paths and resolved vault roots the same spelling.
-    temp = str(Path(tempfile.gettempdir()).resolve())
+    # EPUB workers append two SHA-256 directories and a chapter path.
+    temp = str(Path(os.environ["RUNNER_TEMP"]).resolve())
     tempfile.tempdir = temp
     os.environ.update(TEMP=temp, TMP=temp, TMPDIR=temp)
     if sys.platform == "darwin":
