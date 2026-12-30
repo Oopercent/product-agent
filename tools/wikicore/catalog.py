@@ -44,6 +44,10 @@ def list_wiki_files(wiki: Path) -> list[str]:
 
 
 def build(wiki: Path, rules: Rules) -> Build:
+    from .ledger import parse_log
+    log = parse_log(wiki / "log.md")
+    archived = {n.removesuffix(".md") for r in log.records if r.get("type") == "source_remove"
+                for n in r["deleted"]} if log.ok else set()
     names = list_wiki_files(wiki)
     pages, foreign = [], []
     for n in names:
@@ -113,6 +117,10 @@ def build(wiki: Path, rules: Rules) -> Build:
             loc = {"line": ln.line, "heading": ln.heading}
             if ln.section:
                 loc["section"] = ln.section
+            if meta.get("status") == "approved" and ln.target in archived and ln.target not in stems:
+                g_edges.append({"type": "historical", "from": stem, "to": "log.md", "location": loc,
+                                "former_page": ln.target})
+                continue
             g_edges.append({"type": "links", "from": stem, "to": ln.target, "location": loc})
             if ln.target not in stems:
                 diags.append({"page": n, "problem": f"неразрешённая ссылка [[{ln.target}]]",

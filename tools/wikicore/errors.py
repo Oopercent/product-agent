@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+from contextvars import ContextVar
+
+_nested = ContextVar("team_operation", default=False)
 
 ERROR_CODES = frozenset({
     "invalid_argument", "path_forbidden", "not_found", "already_exists",
@@ -92,6 +95,23 @@ class Result:
 
 
 def run_op(fn, *args, **kwargs) -> dict:
+    import os
+    if not os.getenv("KNOWLEDGE_GIT_URL") or not args or _nested.get():
+        return _invoke(fn, *args, **kwargs)
+    from .team import dispatch
+    token = _nested.set(True)
+    try:
+        return dispatch(fn, args, kwargs, lambda: _invoke(fn, *args, **kwargs))
+    except OpError as exc:
+        return Result().fail(exc)
+    except Exception as exc:
+        return Result().fail(OpError("operation_incomplete",
+            f"Обмен прерван ({type(exc).__name__}). Проверьте локальную копию и повторите raw_sync."))
+    finally:
+        _nested.reset(token)
+
+
+def _invoke(fn, *args, **kwargs) -> dict:
     """Выполнить операцию, вернуть общий формат. fn(res, *args) заполняет Result."""
     res = Result()
     try:

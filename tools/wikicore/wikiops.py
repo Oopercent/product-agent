@@ -252,7 +252,7 @@ def source_read(res, ctx: Ctx, path, expected_sha256, location=None, cursor=None
         res.warn("извлечение неполное: источник нельзя считать обработанным полностью")
 
 
-def source_relink(res, ctx: Ctx, old_path, new_path, expected_sha256):
+def source_relink(res, ctx: Ctx, old_path, new_path, expected_sha256, choices=None):
     _sha_arg(expected_sha256, "expected_sha256")
     res.plan("сверка путей и хэша", "реестр источников", "ссылки страниц", "каталог")
     plantuml.preflight(ctx)
@@ -671,7 +671,7 @@ def _begin_record(iid, checked, *, source_links, links, previous, continues, rel
 
 
 def ingest_begin(res, ctx: Ctx, sources, task_id=None, primary_path=None, continues=None,
-                 source_links=None, source_links_owner_statement=None):
+                 source_links=None, source_links_owner_statement=None, choices=None):
     statement = source_links_owner_statement
     if continues is not None and (not isinstance(continues, str) or not continues):
         raise OpError("invalid_argument", "continues: ingest_id отменённой обработки")
@@ -1373,7 +1373,7 @@ def _check_correction(ctx: Ctx, rc: dict, name: str, data: bytes, new_text: str)
     if old_page.meta.get("sources") != new_page.meta.get("sources"):
         raise OpError("invalid_argument", "review_correction не меняет источники; новое знание "
                       "проводится через ingest")
-    refs = re.findall(r"\b(RV-\d{8}-\d{3,})#([A-Za-z][A-Za-z0-9_-]*)\b", rc["basis"])
+    refs = re.findall(r"\b(RV-(?:\d{8}-\d{3,}|\d{6}-\d{3,}(?:-[a-z0-9]{4})?))#([A-Za-z][A-Za-z0-9_-]*)\b", rc["basis"])
     if "RV-" in rc["basis"] and not refs:
         raise OpError("invalid_argument", "basis: некорректная ссылка review_id#finding_id")
     if refs:
@@ -1481,7 +1481,8 @@ def wiki_page_create(res, ctx: Ctx, ingest_id, kind, slug, content):
             if (ctx.wiki / name).exists():
                 raise OpError("already_exists", "overview.md уже существует", name)
         else:
-            num = catalog.max_number(ctx.wiki) + 1
+            reserved = [r.get("max_number", 0) for r in st.records if r.get("type") == "source_remove"]
+            num = max([catalog.max_number(ctx.wiki), *reserved]) + 1
             if num > 9999:
                 raise OpError("limit_exceeded", "номера страниц исчерпаны")
             name = f"{kind}-{num:04d}-{slug}.md"
@@ -1501,7 +1502,7 @@ def _load_for_write(ctx: Ctx, page, expected_sha256) -> tuple[str, Path, bytes]:
     sha = sha256_bytes(data)
     if sha != expected_sha256:
         raise OpError("version_conflict", "страница изменилась; перечитайте текущую версию",
-                      {"page": f"wiki/{name}", "current_sha256": sha})
+                      {"page": f"wiki/{name}", "current_sha256": sha, "content": data.decode("utf8")})
     text = decode_utf8(data, f"wiki/{name}")
     try:
         cur = parse_page(name, text)
@@ -1645,3 +1646,80 @@ def wiki_page_correct_batch(res, ctx: Ctx, basis, changes):
         res.done("каталог, graph, index")
     res.data.update({"written": written, "pages": len(written)})
     _correction_lint(ctx, res)
+
+
+def source_remove(res, ctx, path, changes=None, owner_statement=None, choices=None):
+    """Preflight every affected page before making any change."""
+    p = ctx.vault.resolve_vault_rel(path, [ctx.vault.raw])
+    path = ctx.vault.rel(p)
+    with ctx.wiki_lock():
+        if p.exists():
+            raise OpError("invalid_argument", "Документ ещё существует", path)
+        st = ctx.log_state()
+        entries, errors = parse_sources(ctx.sources_path)
+        if errors or path not in entries:
+            raise OpError("operation_incomplete", "Проверьте регистрацию в SOURCES.md", path)
+        if any(not i.finished and not i.cancelled and any(s["path"] == path for s in i.sources)
+               for i in ingest_states(st).values()):
+            raise OpError("operation_incomplete", "Сначала завершите ingest")
+        build = catalog.build(ctx.wiki, ctx.rules)
+        deleted, required, protected = set(), {}, []
+        for name, page in build.parsed.items():
+            if not page:
+                raise OpError("invalid_content", "Не удалось разобрать страницу", name)
+            if set(as_list(page.meta.get("sources"))) == {path} and page.meta.get("status") != "approved":
+                deleted.add(name)
+        # A summary can itself be the sole basis of another page.
+        while True:
+            targets = {n[:-3] for n in deleted}
+            cascade = set()
+            for name, page in build.parsed.items():
+                refs = {s.removeprefix("wiki/").removesuffix(".md") if s.startswith("wiki/") else
+                        s.removesuffix(".md") if not s.startswith("raw/") else s
+                        for s in as_list(page.meta.get("sources"))}
+                if refs and refs <= targets | {path} and page.meta.get("status") != "approved":
+                    cascade.add(name)
+            if cascade <= deleted:
+                break
+            deleted.update(cascade)
+        for name, page in build.parsed.items():
+            if name in deleted:
+                continue
+            places = [i for i, line in enumerate(build.texts[name].splitlines(), 1)
+                      if path in line or any(t in line for t in targets)]
+            if page.meta.get("status") == "approved":
+                if places:
+                    protected.append(name)
+            elif places or path in as_list(page.meta.get("sources")):
+                required[name] = dict(page=name, lines=places, expected_sha256=build.page_sha[name])
+        res.data.update(deleted_pages=sorted(deleted), required=list(required.values()),
+                        protected=protected, preview=True)
+        if not isinstance(owner_statement, str) or not owner_statement.strip():
+            raise OpError("confirmation_required", "Подтвердите удаление и передайте правки страниц")
+        updates = {ctx.page_name(c["page"]): c for c in changes or []}
+        if set(updates) != set(required) or len(updates) != len(changes or []):
+            raise OpError("operation_incomplete", "Исправьте все перечисленные страницы и ссылки")
+        for name, item in updates.items():
+            _load_for_write(ctx, name, item["expected_sha256"])
+            text = item["content"]
+            page = _validate_new(ctx, name, text, _existing_stems(ctx) - targets)
+            if path in text or path in as_list(page.meta.get("sources")) or any(t in text for t in targets):
+                raise OpError("invalid_content", "Осталась ссылка на удаляемое знание", name)
+        for name in deleted | set(updates):
+            if file_sha_or_none(ctx.page_path(name)) != build.page_sha[name]:
+                raise OpError("version_conflict", "Страница изменилась", name)
+        append_records(ctx.log_path, st, [dict(type="source_remove", path=path,
+                       max_number=catalog.max_number(ctx.wiki), deleted=sorted(deleted),
+                       updated=sorted(updates), source_sha256=entries[path]["sha256"],
+                       owner_statement=owner_statement)], heading="Удаление знаний", atomic=True)
+        res.done("запись удаления")
+        for name, item in updates.items():
+            write_page(ctx, res, st, name, build.page_sha[name], item["content"].encode(),
+                       dict(source_remove=path))
+        for name in sorted(deleted):
+            ctx.page_path(name).unlink()
+        del entries[path]
+        write_sources(ctx.sources_path, entries)
+        _rebuild_catalog(ctx, st, res, "удаление знаний")
+        res.data["preview"] = False
+        res.done("обновление страниц и каталога")

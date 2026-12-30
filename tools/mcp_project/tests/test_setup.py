@@ -1,3 +1,4 @@
+import os
 import shutil
 import sys
 import tempfile
@@ -20,8 +21,7 @@ class SetupTests(unittest.TestCase):
         self.local = self.folder / "settings.local.json"
         (self.agent / "config").mkdir()
         shutil.copy(SOURCE / "config/connections.json", self.agent / "config")
-        for skill in "execute handoff ingest lint-report plan query verify".split():
-            (self.folder / "skills" / skill).mkdir(parents=True)
+        (self.folder / "skills").mkdir()
         for ext in ("ext", "other"):
             path = self.agent / ext
             path.mkdir()
@@ -138,6 +138,38 @@ class SetupTests(unittest.TestCase):
             launch.setup(self.agent, self.agent / "base", data)
             output.assert_any_call("Проверки, консультации, аудит и описание картинок (codex)",
                                    "отключено, проверьте AGENT_CODEX")
+
+    def test_cleanup_links(self):
+        old = self.agent / ".agents/skills"
+        old.mkdir(parents=True)
+        target = self.folder / "skills/plan"
+        target.mkdir()
+        (target / "SKILL.md").touch()
+        launch.ensure_junction(old / "plan", target)
+        (old / "query").touch()
+        self.apply_setup(ext=None)
+        self.assertFalse((old / "plan").exists())
+        self.assertTrue((old / "query").is_file())
+        self.assertTrue((target / "SKILL.md").is_file())
+
+    def test_http(self):
+        data = dict(AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(self.agent / "base"),
+                    AGENT_PYTHON=sys.executable, AGENT_CHECKS="off",
+                    AGENT_EXTENSION_URL="https://example.invalid/mcp", AGENT_EXTENSION_KEY_ENV="DEMO_KEY")
+        with patch.dict(os.environ, DEMO_KEY="temporary-secret"), patch("builtins.print"):
+            with patch("wikicore.extension.discover", return_value={"read": True, "update": False}):
+                launch.setup(self.agent, self.agent / "base", data)
+            perms = launch.read(self.local)["permissions"]
+            headers = launch.read(self.agent / ".mcp.json")["mcpServers"]["extension"]["headers"]
+            self.assertEqual(headers["Authorization"], "Bearer $" + "{DEMO_KEY}")
+            self.assertIn("mcp__extension__read", perms["allow"])
+            self.assertIn("mcp__extension__update", perms["ask"])
+            files = {f: f.read_bytes() for f in self.agent.rglob("*.json")}
+            self.assertFalse(any(b"temporary-secret" in data for data in files.values()))
+            with patch("wikicore.extension.discover", side_effect=TimeoutError), self.assertRaises(SystemExit):
+                launch.setup(self.agent, self.agent / "base", data)
+            for path, content in files.items():
+                self.assertEqual(content, path.read_bytes())
 
     def test_manual(self):
         self.apply_setup()

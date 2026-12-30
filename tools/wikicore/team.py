@@ -1,0 +1,612 @@
+"""Git transport. Only fast-forward pushes. A lease is a separate append-only ref."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+import uuid
+from urllib.parse import urlsplit
+
+from .errors import OpError
+from .fsutil import atomic_replace, file_lock, sha256_bytes
+from .ledger import parse_sources
+
+QUEUE = "refs/heads/product-agent-queue"
+RAW = ("raw/", "workspace/decisions/", "workspace/web_search/")
+WIKI = ("wiki/", "workspace/approved_copies/", "workspace/verdicts/")
+WEB = "workspace/web_search/_ledger.jsonl"
+CONFIG = "workspace/config/team.json"
+
+
+def stop(message, obj=None, code="operation_incomplete"):
+    raise OpError(code, message, obj)
+
+
+def configure(root, data):
+    try:
+        g = Repo(root, data)
+        try:
+            g.git("lfs", "version")
+        except OpError:
+            raise SystemExit("Установите Git LFS и выполните git lfs install") from None
+        g.configuring = True
+        g.fetch()
+        g.git("config", "--local", "user.name", g.name)
+    except OpError as exc:
+        raise SystemExit(exc.message) from None
+
+
+def stamp():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def lines(data):
+    return {p.decode() for p in data.split(b"\0") if p}
+
+
+class Repo:
+    def __init__(self, root, env=os.environ):
+        self.root = Path(root).resolve()
+        self.url = env["KNOWLEDGE_GIT_URL"]
+        self.name = env["KNOWLEDGE_GIT_NAME"].strip()
+        if (not self.name or re.search(r"[\r\n<>]", self.name) or
+                self.url.startswith("-") or re.search(r"[\r\n?#]", self.url)
+                or ("::" in self.url and "://" not in self.url)):
+            stop("Проверьте имя и адрес Git без параметров и данных доступа")
+        if "://" in self.url:
+            u = urlsplit(self.url)
+            if u.scheme not in ("https", "ssh", "file") or u.password or (u.username and u.scheme != "ssh"):
+                stop("Используйте HTTPS или SSH без встроенных данных доступа")
+        if not ("://" in self.url or Path(self.url).is_absolute() or
+                re.fullmatch(r"(?:[\w.-]+@)?[\w.-]+:[^@\s]+", self.url)):
+            stop("Укажите URL Git или абсолютный путь к локальному репозиторию")
+        self.dir = self.root / ".git/product-agent"
+        if not self.dir.parent.is_dir() or self.dir.resolve() != self.dir.absolute():
+            stop("Сначала скачайте базу через git clone")
+        self.dir.mkdir(exist_ok=True)
+        self.file = self.dir / "state.json"
+        self.reload()
+        self.branch = self.git("symbolic-ref", "HEAD")
+        if self.branch == QUEUE or not self.branch.startswith("refs/heads/"):
+            stop("Откройте рабочую ветку базы")
+        self.lock = self.dir / "sync.lock"
+
+    def reload(self):
+        self.state = json.loads(self.file.read_bytes()) if self.file.exists() else {}
+
+    def save(self):
+        atomic_replace(self.file, json.dumps(self.state, ensure_ascii=False).encode())
+
+    def git(self, *args, data=b"", binary=False, index=None, ok=(0,)):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never",
+                   GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5",
+                   GIT_ASKPASS="false", GIT_LITERAL_PATHSPECS="1",
+                   GIT_AUTHOR_NAME=self.name, GIT_COMMITTER_NAME=self.name,
+                   GIT_AUTHOR_EMAIL="agent@localhost", GIT_COMMITTER_EMAIL="agent@localhost")
+        if args[0] == "check-ignore":
+            env.pop("GIT_LITERAL_PATHSPECS")
+        if index:
+            env["GIT_INDEX_FILE"] = str(index)
+        try:
+            proc = subprocess.run(["git", "-c", "credential.interactive=false", "-c",
+                                   "core.quotepath=false", *args], cwd=self.root, env=env,
+                                  input=data, capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            stop(f"Git {args[0]} недоступен или истекло время ожидания. Проверьте Git и связь.",
+                 code="dependency_unavailable")
+        if proc.returncode not in ok:
+            stop(f"Git {args[0]} не выполнен. Проверьте адрес, доступ без ввода пароля "
+                 "и соединение. Повторите обмен.", code="dependency_unavailable")
+        return proc.stdout if binary else proc.stdout.decode().strip()
+
+    def fetch(self):
+        self.reload()
+        advance = self.state.get("advance")
+        if advance:
+            old, target = advance
+            current = self.git("rev-parse", "HEAD")
+            index = self.git("write-tree")
+            if current == old and index == self.git("rev-parse", target + "^{tree}"):
+                self.git("update-ref", "HEAD", target, old)
+            elif current not in (old, target):
+                stop("Ветка изменена во время восстановления. Локальные файлы сохранены.")
+            self.state.pop("advance")
+            self.save()
+        # FETCH_HEAD and the private tracking refs never change the user's index.
+        self.git("fetch", "--no-tags", "--no-recurse-submodules", self.url,
+                 "refs/heads/*:refs/product-agent/*")
+        self.tip = self.git("rev-parse", "refs/product-agent/" + self.branch[11:])
+        if self.git("config", "--local", "--get", "user.name", ok=(0, 1)) != self.name:
+            if not getattr(self, "configuring", False):
+                stop("Имя Git этой базы изменилось. Повторите setup.")
+        self.qtip = self.git("rev-parse", "--verify", "--quiet",
+                             "refs/product-agent/product-agent-queue", ok=(0, 1))
+        self.lease = json.loads(self.git("show", self.qtip + ":lease")) if self.qtip else {}
+        self.head = self.git("rev-parse", "HEAD")
+        if self.git("merge-base", self.head, self.tip) != self.head:
+            stop("В копии есть отдельные коммиты. Сохранены обе истории, обмен остановлен.")
+        if self.git("diff", "--cached", "--name-only", "-z", binary=True):
+            stop("В индексе Git есть подготовленные изменения. Они оставлены без изменений.")
+
+    def setting(self):
+        if not self.git("ls-tree", self.tip, "--", CONFIG):
+            return 60
+        minutes = json.loads(self.git("show", self.tip + ":" + CONFIG))["lease_minutes"]
+        if type(minutes) is not int or minutes < 1:
+            stop("В team.json задайте положительное целое lease_minutes")
+        return minutes
+
+    def marker(self, token, work):
+        obj = dict(token=token, work=work, name=self.name, at=stamp(), epoch=time.time())
+        blob = self.git("hash-object", "-w", "--stdin", data=json.dumps(obj).encode())
+        tree = self.git("mktree", data=f"100644 blob {blob}\tlease\n".encode())
+        parents = ("-p", self.qtip) if self.qtip else ()
+        return self.git("commit-tree", tree, *parents, "-m", "Update wiki queue")
+
+    def acquire(self, token, work, resume=False):
+        old = self.lease
+        if resume and old.get("token") != token:
+            self.recover()
+        if (old.get("token") and old["token"] != token and
+                time.time() - old["epoch"] <= self.setting() * 60 + 30):
+            self.busy()
+        q = self.marker(token, work)
+        try:
+            self.git("push", "--atomic", self.url, q + ":" + QUEUE)
+        except OpError:
+            self.fetch()
+            if self.lease.get("token") != token:
+                if self.lease.get("token"):
+                    self.busy()
+                raise
+        self.qtip = q
+        self.lease = json.loads(self.git("show", q + ":lease"))
+
+    def busy(self):
+        stop("Очередь занята. Повторите позже.", {k: self.lease.get(k) for k in ("name", "at", "work")})
+
+    def push(self, commit=None, release=False):
+        refs = [commit + ":" + self.branch] if commit else []
+        if release:
+            refs.append(self.marker(None, None) + ":" + QUEUE)
+        if refs:
+            self.git("push", "--atomic", self.url, *refs)
+
+    def changes(self, areas):
+        args = ("--", *areas)
+        return (lines(self.git("diff", "--no-renames", "--name-only", "-z", "HEAD", *args, binary=True))
+                | lines(self.git("ls-files", "-o", "--exclude-standard", "-z", *args, binary=True)))
+
+    def path(self, rel):
+        p = self.root / rel
+        if (not rel.startswith(RAW + WIKI + ("workspace/config/",)) or
+                p.resolve() != p.absolute() or not p.resolve().is_relative_to(self.root)
+                or p.is_symlink() or p.is_junction()):
+            stop("Недопустимый путь обмена", rel)
+        return p
+
+    def blob(self, rev, path):
+        entry = self.git("ls-tree", rev, "--", path)
+        if not entry:
+            return None
+        if not entry.startswith(("100644 ", "100755 ")):
+            stop("Обмен поддерживает только обычные файлы", path)
+        return self.git("cat-file", "--filters", rev + ":" + path, binary=True)
+
+    def put(self, rel, data):
+        p = self.path(rel)
+        if data is None:
+            p.unlink(missing_ok=True)
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            atomic_replace(p, data)
+
+    def advance(self, tip):
+        if tip != self.head:
+            if self.git("diff", "--cached", "--name-only", "-z", binary=True):
+                stop("Индекс изменился во время обмена. Проверьте подготовленные файлы.")
+            self.state["advance"] = [self.head, tip]
+            self.save()
+            self.git("read-tree", tip)
+            self.git("update-ref", "HEAD", tip, self.head)
+            self.head = tip
+            self.state.pop("advance")
+            self.save()
+
+    def pull(self, choices=None, keep_wiki=False):
+        choices = choices or {}
+        dirty = self.changes(RAW + WIKI)
+        incoming = lines(self.git("diff", "--no-renames", "--name-only", "-z",
+                                  self.head, self.tip, binary=True))
+        conflicts = self.state.setdefault("conflicts", {})
+        for path in sorted(incoming):
+            if not path.startswith(RAW + WIKI + ("workspace/config/",)):
+                continue
+            p = self.path(path)
+            remote = self.blob(self.tip, path)
+            local = p.read_bytes() if p.is_file() else None
+            if local == remote:
+                conflicts.pop(path, None)
+                continue
+            if path.startswith(WIKI) and keep_wiki:
+                stop("Общая wiki изменилась во время работы. Сохраните локальную версию.")
+            if path in dirty or local != self.blob(self.head, path):
+                if path == WEB:
+                    previous = self.blob(self.head, path) or b""
+                    if (local or b"").startswith(previous) and (remote or b"").startswith(previous):
+                        rows = list(dict.fromkeys((remote or b"").splitlines() + (local or b"").splitlines()))
+                        for row in rows:
+                            json.loads(row)
+                        self.put(path, b"".join(row + b"\n" for row in rows))
+                        continue
+                if not path.startswith(RAW):
+                    stop("Локальная и общая версии различаются. Сохранены обе.", path)
+                conflicts[path] = self.tip
+                self.save()
+                continue
+            if (p.read_bytes() if p.is_file() else None) != local:
+                stop("Файл изменился во время получения. Повторите обмен.", path)
+            self.put(path, remote)
+        self.advance(self.tip)
+        self.state["updated"] = stamp()
+        self.save()
+        return self.select(choices)
+
+    def select(self, choices):
+        conflicts = self.state["conflicts"]
+        registered, problems = parse_sources(self.root / "wiki/SOURCES.md")
+        allowed, pending = set(), []
+        changed = self.changes(RAW)
+        for path in set(conflicts) - changed:
+            conflicts.pop(path)
+        for path in sorted(changed):
+            p = self.path(path)
+            local = p.read_bytes() if p.is_file() else None
+            remote = self.blob(self.tip, path)
+            author = self.git("log", "-1", "--format=%an", self.tip, "--", path)
+            change = "удаление" if local is None else "замена" if remote is not None else "добавление"
+            if path not in conflicts and (not author or author == self.name or not path.startswith("raw/")):
+                allowed.add(path)
+                continue
+            tag = sha256_bytes(json.dumps([path, author, sha256_bytes(remote) if remote is not None else None,
+                                          sha256_bytes(local) if local is not None else None]).encode())
+            choice = choices.get(path, {})
+            if choice.get("version") == tag and choice.get("use") in ("local", "remote"):
+                conflicts.pop(path, None)
+                if choice["use"] == "remote":
+                    self.backup(path, local)
+                    self.put(path, remote)
+                else:
+                    allowed.add(path)
+                continue
+            item = dict(path=path, author=author, change=change, version=tag)
+            if path in conflicts:
+                item.update(local=self.backup(path, local), remote=self.backup(path, remote))
+            pending.append(item)
+        self.save()
+        held = {p for p in allowed if not (self.root / p).exists() and (p in registered or problems)}
+        return allowed, pending, held
+
+    def backup(self, path, data):
+        if data is None:
+            return None
+        dest = self.dir / "copies" / sha256_bytes(data) / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            atomic_replace(dest, data)
+        return str(dest.relative_to(self.root))
+
+    def commit(self, paths):
+        if not paths:
+            return None
+        for p in paths:
+            self.path(p)
+        payload = b"".join(p.encode() + b"\0" for p in sorted(paths))
+        ignored = lines(self.git("check-ignore", "--no-index", "-z", "--stdin", data=payload,
+                                 binary=True, ok=(0, 1)))
+        if ignored:
+            stop("Правила .gitignore запрещают отправку", sorted(ignored))
+        index = self.dir / "index"
+        self.git("read-tree", self.tip, index=index)
+        self.git("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", data=payload, index=index)
+        staged = lines(self.git("diff", "--cached", "--name-only", "--no-renames", "-z",
+                                self.tip, index=index, binary=True))
+        if staged != paths:
+            stop("Состав изменений изменился. Повторите обмен.")
+        tree = self.git("write-tree", index=index)
+        return self.git("commit-tree", tree, "-p", self.tip, "-m", "Update shared knowledge")
+
+    def recover(self, cancelled=False):
+        saved = {}
+        for path in sorted(self.changes(WIKI)):
+            p = self.path(path)
+            saved[path] = self.backup(path, p.read_bytes() if p.is_file() else None)
+            self.put(path, self.blob(self.head, path))
+        work = self.state.pop("work", {})
+        for path in work.get("private", []):
+            p = self.path(path)
+            saved[path] = self.backup(path, p.read_bytes() if p.is_file() else None)
+            self.put(path, self.blob(self.head, path))
+        self.state.pop("flight", None)
+        self.state["recovered"] = saved
+        self.save()
+        self.pull()
+        if cancelled:
+            return saved
+        stop("Работа отменена. Общая wiki восстановлена, raw оставлен. "
+             "Начните ingest заново с сохранёнными страницами.", saved)
+
+
+    def refresh(self):
+        self.fetch()
+        flight = self.state.get("flight")
+        if flight and self.git("merge-base", flight["commit"], self.tip) == flight["commit"]:
+            self.advance(flight["commit"])
+            if flight["release"]:
+                self.state.pop("work", None)
+            self.state.pop("flight")
+            self.save()
+            return flight
+        return None
+
+    def send(self, paths, work=None):
+        commit = self.commit(paths)
+        if work and self.lease.get("token") != work["token"]:
+            self.recover()
+        if work and commit:
+            for path, digest in work["sources"].items():
+                data = self.blob(commit, path)
+                if (sha256_bytes(data) if data is not None else None) != digest:
+                    stop("В подготовленном коммите другая версия источника. Проверьте raw.", path)
+        if commit:
+            self.state["flight"] = dict(commit=commit, release=bool(work))
+            self.save()
+        try:
+            self.push(commit, release=bool(work))
+        except OpError as exc:
+            if work:
+                stop("Не удалось подтвердить отправку. Изменения сохранены в локальной копии. "
+                     "Сначала вызовите raw_sync для сверки с общей базой.",
+                     dict(operation=work["name"], files=sorted(paths)), "outcome_unknown")
+            raise
+        if commit:
+            self.advance(commit)
+            self.state.pop("flight")
+        if work:
+            self.state.pop("work", None)
+        self.save()
+
+    def sync(self, choices=None):
+        for attempt in range(3):
+            self.refresh()
+            work = self.state.get("work")
+            if work and not work.get("complete") and not work.get("iid"):
+                from .ledger import ingest_states, parse_log
+                log = parse_log(self.root / "wiki/log.md")
+                active = [i.ingest_id for i in ingest_states(log).values()
+                          if not i.finished and not i.cancelled and
+                          {s["path"] for s in i.sources} == set(work["sources"])]
+                if work["name"] == "ingest_begin" and len(active) == 1:
+                    work["iid"] = active[0]
+                    self.save()
+                else:
+                    if "before" in work:
+                        work["private"] = sorted(self.changes(("workspace/decisions/",)) - set(work["before"]))
+                    if self.lease.get("token") == work["token"]:
+                        self.push(release=True)
+                    self.recover()
+            if work and work.get("complete") and choices:
+                work["choices"].update(choices)
+                self.save()
+            if work and self.lease.get("token") != work["token"]:
+                self.recover()
+            if work and work.get("complete"):
+                self.finish(work)
+                self.refresh()
+                work = None
+            paths, pending, held = self.pull(choices, keep_wiki=bool(work))
+            if work:
+                held.update(work["sources"])
+                held.update(work.get("private", []))
+            paths -= held
+            try:
+                if paths:
+                    self.send(paths)
+                return dict(updated=self.state["updated"], pending=pending, deferred=sorted(held))
+            except OpError as e:
+                if e.code != "dependency_unavailable" or attempt == 2:
+                    raise
+
+    def finish(self, work):
+        self.refresh()
+        if not self.state.get("work"):
+            return
+        if self.lease.get("token") != work["token"]:
+            self.recover()
+        allowed, pending, held = self.pull(work.get("choices"), keep_wiki=True)
+        for path, digest in work["sources"].items():
+            p = self.path(path)
+            if (sha256_bytes(p.read_bytes()) if p.is_file() else None) != digest:
+                stop("Источник изменился. Страницы сохранены локально. Проверьте raw.", path)
+        if any(i["path"] in work["sources"] for i in pending):
+            stop("Нужен выбор версии источника", pending, "confirmation_required")
+        paths = self.changes(WIKI) | (allowed & (set(work["sources"]) | set(work["private"])))
+        self.send(paths, work)
+
+    def perform(self, name, params, invoke):
+        recovered = self.refresh()
+        if recovered and recovered["release"]:
+            stop("Предыдущая отправка подтверждена. Сверьте состояние перед новым действием.")
+        work = self.state.get("work")
+        iid = params.get("ingest_id") or (params.get("context") or {}).get("ingest_id")
+        if name == "review_extend":
+            iid = params.get("target_id")
+        if name == "review_mark" and work:
+            from .journal import parse_single
+            if any(r.get("review_id") == params["review_id"] and r.get("target_id") == work.get("iid")
+                   for r in parse_single(self.root / "workspace/verdicts/journal.jsonl").records):
+                iid = work.get("iid")
+        if work:
+            if self.lease.get("token") != work["token"]:
+                self.recover()
+            if work.get("complete"):
+                self.finish(work)
+                stop("Предыдущая отправка завершена. Перечитайте состояние операции.")
+            if not iid or work.get("iid") != iid:
+                self.busy()
+            if name in ("ingest_finish", "ingest_cancel", "wiki_page_create", "wiki_page_patch",
+                        "wiki_page_replace") and work.get("pid") != os.getpid():
+                if alive(work.get("pid")):
+                    self.busy()
+                work["pid"] = os.getpid()
+                self.save()
+            self.acquire(work["token"], iid, resume=True)
+            self.pull(keep_wiki=True)
+        else:
+            if not self.lease.get("token") and iid and name in ("wiki_page_create", "wiki_page_replace",
+                    "wiki_page_patch"):
+                stop("Нет активной очереди этой работы. Начните ingest заново.")
+            if self.changes(WIKI):
+                stop("Есть локальные изменения wiki вне очереди. Они сохранены, отправка остановлена.")
+            token = uuid.uuid4().hex
+            self.acquire(token, name)
+            try:
+                self.fetch()
+                if self.lease.get("token") != token:
+                    self.busy()
+                choices = params.get("choices") or {}
+                allowed, pending, held = self.pull(choices)
+                sources = {i["path"] for i in params.get("sources", [])}
+                if name == "source_remove":
+                    sources.add(params["path"])
+                if name == "source_relink":
+                    sources.update([params["old_path"], params["new_path"]])
+                if any(i["path"] in sources for i in pending):
+                    stop("Подтвердите изменения или выберите версию", pending, "confirmation_required")
+                work = dict(token=token, name=name, choices=choices, private=[], sources={}, pid=os.getpid())
+                for path in sources:
+                    p = self.path(path)
+                    work["sources"][path] = sha256_bytes(p.read_bytes()) if p.is_file() else None
+                self.state["work"] = work
+                self.save()
+            except Exception:
+                self.push(release=True)
+                raise
+        if not work.get("iid"):
+            work["before"] = sorted(self.changes(("workspace/decisions/",)))
+            self.save()
+        before = set(work.get("before", []))
+        result = invoke()
+        if not work.get("iid"):
+            work["private"] = sorted(self.changes(("workspace/decisions/",)) - before)
+        if name == "ingest_begin" and result.get("data", {}).get("ingest_id"):
+            work["iid"] = result["data"]["ingest_id"]
+        self.save()
+        if name == "ingest_cancel" and work.get("iid") and result["outcome"] == "completed":
+            self.push(release=True)
+            result.setdefault("data", {})["saved"] = self.recover(cancelled=True)
+            return result
+        if work.get("iid") and (name != "ingest_finish" or result["outcome"] != "completed"):
+            return result
+        if result["outcome"] != "completed":
+            if self.changes(WIKI) or work["private"]:
+                self.push(release=True)
+                self.recover()
+            self.push(release=True)
+            self.state.pop("work")
+            self.save()
+            return result
+        work["complete"] = True
+        self.save()
+        try:
+            self.finish(work)
+        except OpError as exc:
+            result["outcome"] = "unknown" if exc.code == "outcome_unknown" else "partial"
+            result["error"] = exc.as_dict()
+            result.setdefault("pending_steps", []).append("Сверить отправку через raw_sync")
+            result.setdefault("warnings", []).append("Операция выполнена локально. Не повторяйте её до сверки.")
+        return result
+
+
+QUEUED = set("""source_relink source_remove wiki_catalog_rebuild wiki_page_create wiki_page_replace
+wiki_page_patch wiki_page_correct_batch wiki_page_approve wiki_page_amend ingest_begin ingest_finish
+ingest_cancel ingest_budget_link review_mark review_extend wiki_lint_run""".split())
+
+
+def alive(pid):
+    if not pid:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if handle:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+            return True
+        return ctypes.get_last_error() == 5
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def enabled():
+    return bool(os.getenv("KNOWLEDGE_GIT_URL"))
+
+
+def raw_sync(res, ctx, choices=None):
+    if not enabled():
+        res.data["mode"] = "local"
+        return
+    repo = Repo(ctx.vault.root)
+    with file_lock(repo.lock):
+        try:
+            res.data.update(repo.sync(choices))
+            ctx.team_notice = None
+        except OpError as exc:
+            last = repo.state.get("updated", "в этой копии ещё не было успешного обмена")
+            res.warn(f"Используется локальная копия. Последнее обновление: {last}. {exc.message}")
+            ctx.team_notice = res.warnings[0]
+            raise
+
+
+def dispatch(fn, args, kwargs, invoke):
+    import inspect
+    name = fn.__name__
+    ctx = args[0]
+    params = inspect.signature(fn).bind(None, *args, **kwargs).arguments
+    ready = name == "task_set_status" and params.get("status") == "Готова к передаче"
+    if name == "review_mark":
+        from .journal import parse_single, personal_path
+        if any(r.get("review_id") == params["review_id"]
+               for r in parse_single(personal_path(ctx.journal_path)).records):
+            return invoke()
+    if name not in QUEUED and not ready and name not in ("result_publish", "decision_create", "decision_supersede"):
+        result = invoke()
+        if getattr(ctx, "team_notice", None) and name != "raw_sync":
+            result.setdefault("warnings", []).append(ctx.team_notice)
+        return result
+    repo = Repo(ctx.vault.root if hasattr(ctx, "vault") else ctx.root)
+    with file_lock(repo.lock):
+        if ready:
+            repo.refresh()
+            if repo.state.get("work") or repo.changes(WIKI):
+                stop("Сначала завершите и отправьте изменения wiki")
+            repo.pull()
+            return invoke()
+        if name in QUEUED:
+            return repo.perform(name, params, invoke)
+        result = invoke()
+        if result["outcome"] == "completed":
+            try:
+                result.setdefault("data", {})["sync"] = repo.sync()
+            except OpError as exc:
+                result.setdefault("warnings", []).append("Сохранено локально. Повторите raw_sync. " + exc.message)
+        return result

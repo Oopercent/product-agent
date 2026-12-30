@@ -219,7 +219,7 @@ def _warn_card_sections(res, ctx, card):
 
 
 def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation,
-                    owner_statement=None):
+                    owner_statement=None, spec=None, events=None, pages=None):
     res.plan("запись статуса")
     with ctx.task_lock(task_id):
         p, card = _load_card(ctx, task_id)
@@ -227,6 +227,13 @@ def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation
         taskstatus.validate(status, explanation)
         entries = taskstatus.history(card)
         previous = taskstatus.view(entries)
+        if previous["status"] == taskstatus.READY and status not in (taskstatus.DONE, taskstatus.CANCELLED):
+            raise OpError("invalid_argument", "После передачи допустимы только завершение и отмена")
+        if status == taskstatus.READY:
+            if previous["status"] != taskstatus.ACTIVE:
+                raise OpError("invalid_argument", "Передать можно только задачу в работе")
+            with ctx.wiki_lock():
+                _check_transfer(ctx, task_id, card, spec, events, pages)
         if owner_statement is not None:
             _text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
         elif taskstatus.needs_statement(ctx, task_id, card, previous, status, explanation):
@@ -270,14 +277,15 @@ def task_create(res, ctx, title, card, next_step=None):
     res.plan("выдача task_id", "запись карточки")
     tasks = ctx.vault.tasks
     tasks.mkdir(parents=True, exist_ok=True)
-    day = local_date().replace("-", "")
+    from .identifiers import short_day, suffix
+    day = short_day(local_date())
     with file_lock(lock_path_for(ctx.vault.root, "tasks")):
-        nums = [int(x.name[-3:]) for x in tasks.iterdir()
-                if x.is_dir() and re.match(rf"^T-{day}-\d{{3}}$", x.name)]
+        nums = [int(x.name.split("-")[2]) for x in tasks.iterdir()
+                if x.is_dir() and x.name.startswith(f"T-{day}-") and taskstatus.TASK_ID_RE.fullmatch(x.name)]
         n = max(nums, default=0) + 1
         if n > 999:
             raise OpError("limit_exceeded", "исчерпаны номера задач за день")
-        tid = f"T-{day}-{n:03d}"
+        tid = f"T-{day}-{n:03d}{suffix()}"
         d = ctx.vault.resolve_in(tasks, tid)
         d.mkdir()
         res.done("выдача task_id")
@@ -2102,7 +2110,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
     PUB = dict(WR, destructiveHint=True)
 
     @tool("task_list", "Список задач, по умолчанию открытых. Один из фильтров: statuses "
-          "(список названий: В работе, Ожидание, Отложена, Завершена, Отменена), all_statuses "
+          "(список названий: В работе, Ожидание, Отложена, Готова к передаче, Завершена, Отменена), all_statuses "
           "(включая без статуса), without_status (только без статуса). title — все слова "
           "в названии без учёта регистра, due_only — наступила дата возврата. counts и "
           "without_status_count по всей базе, unreadable отдельно. Для продолжения передайте "
@@ -2115,20 +2123,23 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
     @tool("task_set_status", "Сменить статус или заменить пояснение по card_sha256. "
           "explanation — объект, поля по одной строке до 500 знаков. В работе: next_step. "
           "Ожидание: waiting_for (кого), waiting_on (чего). Отложена: return_date (ГГГГ-ММ-ДД) "
-          "и/или return_event. Завершена: outcome. Отменена: reason. owner_statement — "
+          "и/или return_event. Готова к передаче: deliverable, отдельно spec и events "
+          "{path,sha256}, pages [{page,sha256}]. Завершена: outcome. Отменена: reason. owner_statement — "
           "дословные слова владельца, обязательны для отсрочки и её изменения, отмены, "
           "выхода из закрытого статуса, завершения без уровня или L2 без принятого текущего "
           "комплекта. Остальные правки пояснения свободны. Запись не является независимым "
           "доказательством согласия. При unknown сначала прочитайте task_status.", WR)
     def task_set_status_tool(task_id: str, expected_card_sha256: str, status: str,
-                             explanation: dict[str, str], owner_statement: str | None = None) -> dict:
+                             explanation: dict[str, str], owner_statement: str | None = None,
+                             spec: dict[str, str] | None = None, events: dict[str, str] | None = None,
+                             pages: list[dict[str, str]] | None = None) -> dict:
         return run_op(task_set_status, ctx, task_id, expected_card_sha256, status,
-                      explanation, owner_statement)
+                      explanation, owner_statement, spec, events, pages)
 
     @tool("task_create", "Обязательный next_step — одна строка до 500 знаков для начального "
           "статуса «В работе». Новые карточки создаются по схеме 2. Ответ содержит card_schema=2. "
           "Раздел «Существенные принятые решения» в card не передавайте. Записывайте решения "
-          "через task_decision_add. Сервер выдаёт task_id T-ГГГГММДД-NNN и пишет "
+          "через task_decision_add. Сервер выдаёт task_id T-ГГММДД-NNN[-код] и пишет "
           "карточку workspace/tasks/<id>/task_card.md. card — рабочие разделы «## …» "
           "(цель, тип результата, данные, уровень L0–L2, критерии и т. п.); разделы «Состав "
           "результата» и «Подтверждения и принятие» заполняет только сервер. Предупреждает "
@@ -2369,3 +2380,32 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
                           section: str | None = None, new_text: str | None = None) -> dict:
         return run_op(handoff_save, ctx, task_id, expected_card_sha256, content,
                       expected_result_sha256, expected_handoff_sha256, section, new_text)
+
+
+def _check_transfer(ctx, task_id, card, spec, events, pages):
+    from .ledger import ingest_states
+    for ing in ingest_states(ctx.log_state()).values():
+        if ing.begin.get("task_id") == task_id and not ing.finished:
+            raise OpError("operation_incomplete", "Ingest задачи не завершён", ing.ingest_id)
+    if card.level == "L2":
+        cur = current_result(ctx.vault.root, task_id, card)
+        sha = cur["content_sha256"]
+        if not sha or sha != cur["actual_content_sha256"] or not _accepted(card, sha):
+            raise OpError("confirmation_required", "Примите текущий комплект L2")
+    for item, name in ((spec, "spec.md"), (events, "events.md")):
+        if not isinstance(item, dict) or Path(str(item.get("path"))).name != name:
+            raise OpError("invalid_argument", f"Передайте путь и sha256 {name}")
+        path, digest = _result_file(ctx, task_id, item["path"], name)
+        if digest != item.get("sha256"):
+            raise OpError("version_conflict", f"Изменился {name}", path)
+        if name == "spec.md" and events is None:
+            if _task_path(ctx, task_id, path).with_name("events.md").exists():
+                raise OpError("invalid_argument", "Передайте путь и sha256 events.md")
+            break
+    if not isinstance(pages, list) or not pages:
+        raise OpError("invalid_argument", "Перечислите сверенные страницы и sha256")
+    for item in pages:
+        name = ctx.page_name(item.get("page"))
+        data = ctx.page_path(name, must_exist=True).read_bytes()
+        if sha256_bytes(data) != item.get("sha256"):
+            raise OpError("version_conflict", "Сверьте спецификацию заново", name)

@@ -6,10 +6,13 @@
 !/workspace/
 /workspace/*
 !/workspace/decisions/
+!/workspace/verdicts/
+!/workspace/web_search/
 !/workspace/approved_copies/
 !/workspace/config/
 /workspace/config/*
 !/workspace/config/lint.yaml
+!/workspace/config/team.json
 *.lock
 .tmp-*
 *.tmp

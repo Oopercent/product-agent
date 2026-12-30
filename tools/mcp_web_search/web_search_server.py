@@ -25,7 +25,7 @@ from mcp_web_search.web_record_store import (
 from mcp_web_search import web_page as WP
 from wikicore.modelhttp import chat_endpoint, not_sent_errors, post_chat
 
-TASK_ID_RE = re.compile(r"^T-\d{8}-\d{3}$")
+TASK_ID_RE = re.compile(r"^T-(?:\d{8}-\d{3}|\d{6}-\d{3}(?:-[a-z0-9]{4})?)$")
 
 SYSTEM = (
     "Отвечай подробно и по существу. Каждое фактическое утверждение сопровождай "
@@ -48,7 +48,7 @@ SYSTEM_SHA256 = hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest()
 
 TOOL_DOC = """Поиск в интернете с чтением источников через сервер проекта. Вызов платный.
 Используй для свежих фактов, новостей, цен, курсов и проверки данных; не для общих знаний,
-файлов проекта и переписывания текста. task_id — текущая задача (T-ГГГГММДД-NNN).
+файлов проекта и переписывания текста. task_id — текущая задача (T-ГГММДД-NNN[-код] или прежний номер).
 Формулируй запрос полно и самодостаточно. Не включай персональные данные.
 filters — только фильтры, отмеченные в конфигурации как проверенные на шлюзе; прочие
 отклоняются до вызова. Режим поиска: по умолчанию не задавай. filters={"web_search_options":
@@ -179,7 +179,7 @@ def extract_answer(data) -> str:
 
 def _check_task(store: RecordStore, task_id) -> str:
     if not isinstance(task_id, str) or not TASK_ID_RE.match(task_id):
-        raise SearchError("task_id: ожидалось T-ГГГГММДД-NNN", code="invalid_argument")
+        raise SearchError("task_id: ожидалось T-ГГММДД-NNN[-код] или прежний номер", code="invalid_argument")
     card = store.vault_root / "workspace" / "tasks" / task_id / "task_card.md"
     if not card.is_file():
         raise SearchError(f"задача {task_id} не найдена", code="not_found")

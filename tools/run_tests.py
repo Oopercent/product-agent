@@ -44,7 +44,7 @@ def main() -> int:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8",
            "PYTHONPATH": path}
     # Unit fixtures supply independent provider profiles and fake transports.
-    for key in ("AGENT_CHECKS", "AGENT_CHECK_MODEL", "AGENT_MODEL_API_URL",
+    for key in ("KNOWLEDGE_GIT_URL", "KNOWLEDGE_GIT_NAME", "AGENT_CHECKS", "AGENT_CHECK_MODEL", "AGENT_MODEL_API_URL",
                 "ROUTERAI_API_KEY", "ROUTERAI_API_KEY_WEB", "FIRECRAWL_API_KEY"):
         env.pop(key, None)
     failed = []

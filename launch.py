@@ -23,7 +23,8 @@ from wikicore.legacy import OLD_FIELDS
 REQUIRED = ("KNOWLEDGE_ROOT", "AGENT_ROOT", "AGENT_CONFIG", "AGENT_AUDIT_CONFIG", "AGENT_PYTHON")
 OPTIONAL = ("AGENT_JAVA", "AGENT_PLANTUML_JAR", "AGENT_GRAPHVIZ_DOT", "AGENT_PANDOC",
             "AGENT_CODEX", "AGENT_CODEX_HOME", "AGENT_EXTENSION_ROOT")
-OPTIONS = ("AGENT_CHECKS", "AGENT_CHECK_MODEL", "AGENT_MODEL_API_URL")
+OPTIONS = ("AGENT_CHECKS", "AGENT_CHECK_MODEL", "AGENT_MODEL_API_URL",
+           "KNOWLEDGE_GIT_URL", "KNOWLEDGE_GIT_NAME", "AGENT_EXTENSION_URL", "AGENT_EXTENSION_KEY_ENV")
 
 
 def read(path):
@@ -44,6 +45,12 @@ def settings(path):
             sys.exit(f"{k}: требуется абсолютный путь")
     if data.get("AGENT_CHECKS") not in ("codex", "api", "off"):
         sys.exit("AGENT_CHECKS: укажите codex, api или off")
+    for a, b in (("KNOWLEDGE_GIT_URL", "KNOWLEDGE_GIT_NAME"),
+                 ("AGENT_EXTENSION_URL", "AGENT_EXTENSION_KEY_ENV")):
+        if (a in data) != (b in data):
+            sys.exit(f"Укажите {a} и {b} вместе")
+    if "AGENT_EXTENSION_ROOT" in data and "AGENT_EXTENSION_URL" in data:
+        sys.exit("Выберите либо папку, либо адрес внешнего сервера")
     return data
 
 
@@ -64,6 +71,7 @@ def new_base(root, agent, args):
                  "ingest_audit").split():
         (root / "workspace" / name).mkdir()
     shutil.copyfile(cfg / "lint.yaml", root / "workspace/config/lint.yaml")
+    write_json(root / "workspace/config/team.json", {"lease_minutes": 60})
     shutil.copyfile(cfg / "base.ignore", root / ".gitignore")
     (root / ".gitattributes").write_bytes(b"* -text\n")
     wiki = root / "wiki"
@@ -162,6 +170,12 @@ def setup(agent, root, data, machine=None):
         managed.append(str(ext))
         connections[name] = dict(type="stdio", command=spec["command"],
                                  args=[*spec["args"][:-1], str((ext / spec["args"][-1]).resolve(strict=True))])
+    if "AGENT_EXTENSION_URL" in data:
+        from wikicore.extension import connection
+        connection(data, perms, active, connections)
+    if "KNOWLEDGE_GIT_URL" in data:
+        from wikicore.team import configure
+        configure(root, data)
     old_dirs = previous.get("additionalDirectories")
     if old_dirs is None:
         # Legacy setup recorded the base in env and extension skill targets in links.
@@ -201,9 +215,11 @@ def setup(agent, root, data, machine=None):
     write_json(state, active)
     write_json(agent / ".mcp.json", {"mcpServers": connections})
     folder = agent / ".agents/skills"
-    folder.mkdir(exist_ok=True, parents=True)
     for name in ("execute", "handoff", "ingest", "lint-report", "plan", "query", "verify"):
-        ensure_junction(folder / name, (agent / ".claude/skills" / name).resolve(strict=True))
+        link = folder / name
+        if (folder.resolve() == folder.absolute() and
+                managed_link(link, (agent / ".claude/skills" / name).resolve())):
+            link.rmdir() if WINDOWS else link.unlink()
 
     def show(label, missing):
         print(label, "отключено, проверьте " + ", ".join(missing) if missing else "включено")
@@ -261,8 +277,6 @@ def main():
             env.pop(k, None)
     if name == "setup":
         return setup(agent, root, data, Path(sys.argv[1]).absolute())
-    if name == "web_search_codex":
-        name = "web_search"
     if name == "wiki_ro":
         args = ["--persistent"]
     elif name == "ingest_audit":

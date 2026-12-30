@@ -49,6 +49,25 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(before, self.p.read_bytes())
         return r["error"]["message"]
 
+    def test_transfer(self):
+        from wikicore.fsutil import sha256_file
+        self.old(1, level="L1")
+        self.change(S.ACTIVE, {"next_step": "Сверить"})
+        spec = self.p.with_name("spec.md")
+        spec.write_bytes(b"ready")
+        self.ctx.wiki.mkdir()
+        page = self.ctx.wiki / "DEF-0001-term.md"
+        page.write_bytes(b"# Term")
+        args = (S.READY, {"deliverable": "Текст"}, None,
+                dict(path=spec.name, sha256=sha256_file(spec)), None,
+                [dict(page=page.name, sha256=sha256_file(page))])
+        page.write_bytes(b"changed")
+        self.reject(*args)
+        page.write_bytes(b"# Term")
+        self.change(*args)
+        self.reject(S.ACTIVE, {"next_step": "После передачи"})
+        self.change(S.DONE, {"outcome": "Передано"})
+
     def test_versions(self):
         for schema in (1, 2):
             tid = self.old(schema, schema)

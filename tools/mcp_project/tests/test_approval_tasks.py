@@ -178,7 +178,7 @@ def approval_checks(ctx, root):
     r = op(A.decision_create, ctx, DECISION)
     check("decision create", r["outcome"] == "completed", str(r))
     did = r["data"]["decision_id"]
-    check("decision id format", did.startswith("DR-") and len(did) == len("DR-2026-10-31-01"),
+    check("decision id format", did.startswith("DR-") and len(did) == len("DR-261031-01"),
           did)
     r = op(A.decision_create, ctx, DECISION.replace("kind: methodology", "kind: other"))
     check("decision bad kind", code(r) == "invalid_argument")
@@ -1023,7 +1023,7 @@ async def mcp_checks(ctx):
         check("mcp all tools", need <= set(tools), str(sorted(need - set(tools))))
         check("mcp no ingest_lint_run", "ingest_lint_run" not in tools)
         expected = need | {
-            "source_scan", "source_read", "source_relink", "ingest_begin", "ingest_status",
+            "source_scan", "source_read", "source_relink", "raw_sync", "source_remove", "ingest_begin", "ingest_status",
             "ingest_finish", "ingest_cancel", "wiki_page_list", "wiki_page_read", "wiki_page_search",
             "wiki_graph_read", "wiki_page_create", "wiki_page_replace", "wiki_page_patch",
             "wiki_page_correct_batch", "wiki_catalog_rebuild", "convert",

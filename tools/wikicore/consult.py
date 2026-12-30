@@ -48,7 +48,7 @@ MAX_HISTORY = 10
 MAX_ANSWER_CHARS = 200_000
 BASES = ("материал", "wiki", "знания модели", "вывод")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
-RID_RE = re.compile(r"^RV-\d{8}-\d{3,}$")
+RID_RE = re.compile(r"^RV-(?:\d{8}-\d{3,}|\d{6}-\d{3,}(?:-[a-z0-9]{4})?)$")
 
 # Белый список кода: корни (относительно корня агента) и допустимые файлы.
 CODE_ROOTS = ("tools", "config", "AGENTS.md", "CLAUDE.md",

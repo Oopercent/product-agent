@@ -60,6 +60,21 @@ def build_server(ctx: Ctx):
     def tool(name: str, desc: str, ann: dict):
         return m.tool(name=name, description=desc, annotations=ToolAnnotations(**ann))
 
+    from wikicore import team
+
+    @tool("raw_sync", "Обмен raw и решений. Для pending передайте choices={путь: "
+          "{version: полученная версия, use: local или remote}} после выбора владельца.", WR)
+    def raw_sync(choices: dict[str, dict[str, str]] | None = None) -> dict:
+        return run_op(team.raw_sync, ctx, choices)
+
+    @tool("source_remove", "Убрать знания удалённого raw. Без owner_statement показать план. "
+          "Для исполнения передайте слова владельца, changes=[{page,expected_sha256,content}] "
+          "для смешанных страниц и входящих ссылок, choices как в raw_sync.", WR)
+    def source_remove(path: str, changes: list[dict[str, str]] | None = None,
+                      owner_statement: str | None = None,
+                      choices: dict[str, dict[str, str]] | None = None) -> dict:
+        return run_op(wikiops.source_remove, ctx, path, changes, owner_statement, choices)
+
     # источники
     @tool("source_scan", "Обойти raw (или указанные пути внутри raw) по команде владельца и "
           "сопоставить файлы с SOURCES.md: категории new, changed, unchanged, moved, duplicate, "
@@ -114,8 +129,9 @@ def build_server(ctx: Ctx):
           "содержимого: старого пути нет, новый файл совпадает с зарегистрированной версией. "
           "Обновляет SOURCES.md, ссылки sources неутверждённых страниц, log и каталог; "
           "approved не переписывается и возвращается в pending.", WR)
-    def source_relink(old_path: str, new_path: str, expected_sha256: str) -> dict:
-        return run_op(wikiops.source_relink, ctx, old_path, new_path, expected_sha256)
+    def source_relink(old_path: str, new_path: str, expected_sha256: str,
+                      choices: dict[str, dict[str, str]] | None = None) -> dict:
+        return run_op(wikiops.source_relink, ctx, old_path, new_path, expected_sha256, choices)
 
     # ingest
     @tool("ingest_begin", "Начать ingest конкретного комплекта источников из raw или "
@@ -133,9 +149,10 @@ def build_server(ctx: Ctx):
     def ingest_begin(sources: list[dict[str, str]], task_id: str | None = None,
                      primary_path: str | None = None, continues: str | None = None,
                      source_links: list[dict[str, str]] | None = None,
-                     source_links_owner_statement: str | None = None) -> dict:
+                     source_links_owner_statement: str | None = None,
+                     choices: dict[str, dict[str, str]] | None = None) -> dict:
         return run_op(wikiops.ingest_begin, ctx, sources, task_id, primary_path, continues,
-                      source_links, source_links_owner_statement)
+                      source_links, source_links_owner_statement, choices)
 
     @tool("ingest_cancel", "По явному подтверждению владельца прекратить незавершённый ingest. "
           "owner_statement — точная формулировка владельца, не доказательство согласия. "
@@ -261,6 +278,13 @@ def build_server(ctx: Ctx):
 
 def main() -> None:
     ctx = make_ctx()
+    from wikicore import team
+    if team.enabled():
+        reply = run_op(team.raw_sync, ctx)
+        if reply.get("error"):
+            ctx.team_notice = getattr(ctx, "team_notice", None) or reply["error"]["message"]
+        elif reply["data"].get("pending"):
+            ctx.team_notice = "Есть изменения raw, требующие выбора. Вызовите raw_sync."
     build_server(ctx).run()
 
 

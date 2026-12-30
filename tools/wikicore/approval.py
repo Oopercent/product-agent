@@ -27,7 +27,7 @@ from .wikiops import _existing_stems, _rebuild_catalog, _sha_arg
 
 NL = chr(10)
 CR = chr(13)
-DECISION_ID_RE = re.compile(r'^DR-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+DECISION_ID_RE = re.compile(r'^DR-(?:[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}|[0-9]{6}-[0-9]{2}(?:-[a-z0-9]{4})?)$')
 FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 FIELDS = ('id', 'title', 'kind', 'status', 'date', 'decision_maker', 'scope', 'task',
           'artifact', 'affected_pages', 'sources', 'supersedes', 'superseded_by',
@@ -219,7 +219,7 @@ def _approval_mismatch(current, submitted):
 
 def _check_did(did):
     if not isinstance(did, str) or not DECISION_ID_RE.match(did):
-        raise OpError('invalid_argument', 'decision_id: ожидалось DR-ГГГГ-ММ-ДД-NN')
+        raise OpError('invalid_argument', 'decision_id: ожидалось DR-ГГММДД-NN[-код] или прежний номер')
     return did
 
 
@@ -263,17 +263,19 @@ def _parse_decision(text, max_bytes):
 
 
 def _next_id(ctx, date):
+    from .identifiers import short_day, suffix
+    date = short_day(date)
     n = 0
     d = ctx.vault.decisions
     if d.is_dir():
-        pat = re.compile('^DR-' + date + '-([0-9]{2})[.]md$')
+        pat = re.compile('^DR-' + date + '-([0-9]{2})(?:-[a-z0-9]{4})?[.]md$')
         for p in d.iterdir():
             m = pat.match(p.name)
             if m:
                 n = max(n, int(m.group(1)))
     if n >= 99:
         raise OpError('limit_exceeded', 'номера записей решений за день исчерпаны')
-    return 'DR-' + date + '-' + format(n + 1, '02d')
+    return 'DR-' + date + '-' + format(n + 1, '02d') + suffix()
 
 
 def _store(ctx, text, max_bytes):
@@ -458,7 +460,7 @@ def _load_page(ctx, page, expected_sha256):
     sha = sha256_bytes(data)
     if sha != expected_sha256:
         raise OpError('version_conflict', 'страница изменилась; перечитайте текущую версию',
-                      {'page': 'wiki/' + name, 'current_sha256': sha})
+                      {'page': 'wiki/' + name, 'current_sha256': sha, 'content': data.decode('utf8')})
     return name, decode_utf8(data, 'wiki/' + name), sha
 
 
@@ -750,7 +752,7 @@ def register(m, ctx, tool, RO, WR):
         return run_op(wiki_page_amend, ctx, page, expected_sha256, expected_baseline_sha256,
                       approved_content, reason, decision_id, content)
 
-    @tool('decision_read', 'Прочитать запись решения по id (DR-ГГГГ-ММ-ДД-NN): текст и '
+    @tool('decision_read', 'Прочитать запись решения по id (DR-ГГММДД-NN[-код] или прежний номер): текст и '
           'sha256.', RO)
     def decision_read_tool(decision_id: str) -> dict:
         return run_op(decision_read, ctx, decision_id)

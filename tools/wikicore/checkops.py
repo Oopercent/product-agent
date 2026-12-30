@@ -1,7 +1,7 @@
 """Операции сервера проверок.
 
 Lint после ingest — только скрипты (вердикт passed/failed); модельной части нет,
-содержание raw→wiki проверяет ingest-audit. Прежние записи журнала с модельной частью
+содержание raw→wiki проверяет audit. Прежние записи журнала с модельной частью
 ingest, plan_review и ingest_model_retry читаются review_read как есть.
 """
 from __future__ import annotations
@@ -64,11 +64,13 @@ class CheckerCtx:
 # общее
 
 def _new_review_id(st) -> str:
-    day = local_date().replace("-", "")
+    from .identifiers import short_day, suffix
+    day = short_day(local_date())
     pref = f"RV-{day}-"
     ids = {r.get("review_id") for r in st.records
            if str(r.get("review_id", "")).startswith(pref)}
-    return f"{pref}{max((int(i[len(pref):]) for i in ids if i[len(pref):].isdigit()), default=0) + 1:03d}"
+    counter = max((int(i.split("-")[2]) for i in ids if i.split("-")[2].isdigit()), default=0)
+    return f"{pref}{counter + 1:03d}{suffix()}"
 
 
 def _validated_ingest(ctx, ingest_id, expected_pages_sha256=None):
@@ -107,7 +109,7 @@ def _outcome_record(scope, target_id, rid, reply, obj) -> dict:
 
 INGEST_MODEL_CHECK = {"status": "not_requested",
                       "reason": "lint после ingest — только скрипты; содержание проверяет "
-                                "ingest-audit"}
+                                "audit"}
 
 
 def ingest_lint_run(res, ctx: CheckerCtx, ingest_id: str, expected_pages_sha256: str):
@@ -249,8 +251,8 @@ def _plan_current(res, ctx, summary):
 # review_*
 
 def _rid(review_id):
-    if not isinstance(review_id, str) or not re.match(r"^RV-\d{8}-\d{3,}$", review_id):
-        raise OpError("invalid_argument", "review_id: ожидалось RV-ГГГГММДД-NNN")
+    if not isinstance(review_id, str) or not re.match(r"^RV-(?:\d{8}-\d{3,}|\d{6}-\d{3,}(?:-[a-z0-9]{4})?)$", review_id):
+        raise OpError("invalid_argument", "review_id: ожидалось RV-ГГММДД-NNN[-код] или прежний номер")
     return review_id
 
 

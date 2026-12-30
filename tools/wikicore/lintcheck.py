@@ -438,7 +438,7 @@ def _lint_journal(out: LintOutput, root: Path):
 
 
 def _lint_page_citations(out: LintOutput, name, page, b, sums, texts, ing_sources,
-                         in_scope, moves, review) -> tuple[int, int]:
+                         in_scope, moves, review, archived=()) -> tuple[int, int]:
     """Цитаты одной страницы; выдержки сверяются только для страниц в охвате."""
     n_cit = n_checked = 0
     cits = find_citations(name, b.texts[name], page.body_start)
@@ -448,6 +448,8 @@ def _lint_page_citations(out: LintOutput, name, page, b, sums, texts, ing_source
     for c in cits:
         n_cit += 1
         sp = sums.get(c.sum_page)
+        if sp is None and page.meta.get("status") == "approved" and c.sum_page in archived:
+            continue
         if sp is None:
             out.add("error", "grounding", "citation", f"wiki/{name}", c.line, c.sum_page,
                     "цитируемая страница-саммари не найдена", "основание не установлено")
@@ -482,6 +484,9 @@ def _lint_citations(out: LintOutput, root: Path, b, set_names, ing_sources, move
     web_pages = PageSet(root, shared_only=True)
     sums = {n[:-3]: p for n, p in b.parsed.items() if p and page_kind(n) == "SUM"}
     review = ReviewSources(ing, entries) if ing else None
+    log = parse_log(root / "wiki/log.md")
+    archived = {n.removesuffix(".md") for r in log.records if r.get("type") == "source_remove"
+                for n in r["deleted"]} if log.ok else set()
     n_cit = n_checked = n_web = 0
     for name in sorted(b.parsed):
         page = b.parsed[name]
@@ -492,7 +497,7 @@ def _lint_citations(out: LintOutput, root: Path, b, set_names, ing_sources, move
         if use_review:
             set_names.add(name)
         cit, checked = _lint_page_citations(out, name, page, b, sums, texts, ing_sources,
-                                            name in set_names, moves, review if use_review else None)
+                                            name in set_names, moves, review if use_review else None, archived)
         n_cit += cit
         n_checked += checked
     return n_cit, n_checked, n_web

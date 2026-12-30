@@ -20,7 +20,7 @@ from pathlib import Path
 from .errors import OpError
 from .fsutil import canonical_json, sha256_bytes
 
-TASK_ID_RE = re.compile(r"^T-\d{8}-\d{3}$")
+TASK_ID_RE = re.compile(r"^T-(?:\d{8}-\d{3}|\d{6}-\d{3}(?:-[a-z0-9]{4})?)$")
 CARD_NAME = "task_card.md"
 HANDOFF_NAME = "handoff.md"
 CALC_DIR = "calc_records"
@@ -41,7 +41,7 @@ LEVEL_SECTION = "Уровень"
 
 def check_task_id(task_id) -> str:
     if not isinstance(task_id, str) or not TASK_ID_RE.match(task_id):
-        raise OpError("invalid_argument", "task_id: ожидалось T-ГГГГММДД-NNN", task_id)
+        raise OpError("invalid_argument", "task_id: ожидалось T-ГГММДД-NNN[-код] или прежний номер", task_id)
     return task_id
 
 

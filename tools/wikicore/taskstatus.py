@@ -12,8 +12,10 @@ ACTIVE, WAITING, LATER, DONE, CANCELLED = (
     "В работе", "Ожидание", "Отложена", "Завершена", "Отменена")
 FIELDS = {ACTIVE: ("next_step",), WAITING: ("waiting_for", "waiting_on"),
           LATER: ("return_date", "return_event"), DONE: ("outcome",), CANCELLED: ("reason",)}
-OPEN = (ACTIVE, WAITING, LATER)
-ORDER = (WAITING, ACTIVE, LATER, DONE, CANCELLED, None)
+READY = "Готова к передаче"
+FIELDS[READY] = ("deliverable",)
+OPEN = (ACTIVE, WAITING, LATER, READY)
+ORDER = (WAITING, ACTIVE, LATER, READY, DONE, CANCELLED, None)
 
 
 def valid_date(value):
@@ -117,8 +119,9 @@ def row(task_id, card, today):
         if card.section(name) is not None and not isinstance(card.server(name), kind):
             raise OpError("operation_incomplete", "повреждён раздел " + name)
     state = view(history(card))
+    day = task_id.split("-")[1]
     result = dict(task_id=task_id, title=title[2:].strip(), level=card.level,
-                  created_on=date.fromisoformat(task_id[2:10]).isoformat(),
+                  created_on=date.fromisoformat("20" + day if len(day) == 6 else day).isoformat(),
                   card_sha256=card.sha256, **state)
     if state["status"] == LATER:
         day = state["explanation"].get("return_date")
