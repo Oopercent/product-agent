@@ -12,7 +12,7 @@
 
 Общие реализации операций находятся в wikicore. Из папки агента запусти полный комплект командой `py -3.13 -B launch.py machine.json tests --samples`.
 
-На Mac из папки агента выполни `.venv/bin/python -B launch.py machine.json tests --samples`. На Mac с Intel чтение PDF недоступно. Для проверок на Mac пока выбери внешний API.
+На Mac из папки агента выполни `.venv/bin/python -B launch.py machine.json tests --samples`. На Mac с Intel чтение PDF недоступно, а для проверок выбери внешний API.
 
 ## Личная настройка
 
