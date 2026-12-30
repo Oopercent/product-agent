@@ -486,6 +486,7 @@ def codex_consult(res, ctx, task_id: str, question: str, materials: list | None,
         res.done("модельный запрос")
         with ctx.lock():
             st = ctx.journal()
+            rid = res.data["review_id"] = paidretry.response_id(st, rid, wiki_record)
             append(ctx.journal_path, st, [_outcome_record(SCOPE, task_id, rid, reply, obj)]
                    + ([wiki_record] if wiki_record else []))
             if reply.status == "unknown":

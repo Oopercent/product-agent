@@ -79,7 +79,8 @@ def build_server(ctx: checkops.CheckerCtx):
           "доказательство согласия. Ответ — замечания (тип, суть, материал и выдержка, что "
           "изменило бы вывод); выдержка сверяется скриптом, ненайденная помечается. Вердикта "
           "нет; статус received, incomplete, unknown. Совещательно: план не подтверждает, "
-          "результат не принимает, правок не разрешает. После unknown — review_status, "
+          "результат не принимает, правок не разрешает. "
+          "Для чтения личного ответа используй review_id из ответа операции. После unknown — review_status, "
           "для повтора нужны retry_receipt и новое слово владельца retry_owner_statement.", PAID)
     async def second_opinion(task_id: str, question: str, materials: list[dict],
                              owner_statement: str, retry_receipt: dict | None = None,
@@ -102,7 +103,7 @@ def build_server(ctx: checkops.CheckerCtx):
           "четырьмя операциями чтения; оболочки, записи и веба у него нет. owner_statement — "
           "дословное слово владельца. Ответ — answer (Markdown), claims (утверждение, "
           "основание, материал, выдержка; выдержка сверяется скриптом), open_questions, "
-          "limitations; полный ответ хранится в журнале и читается review_read. Статус "
+          "limitations; полный ответ хранится в журнале и читается review_read по review_id из ответа операции. Статус "
           "received, incomplete, not_sent (в т.ч. «Codex занят»), unknown; после unknown — "
           "review_status, retry_receipt и новое слово владельца retry_owner_statement. План не "
           "подтверждает, результат не принимает, правок не разрешает.", PAID)

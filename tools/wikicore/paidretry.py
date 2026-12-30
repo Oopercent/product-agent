@@ -4,6 +4,14 @@ from .fsutil import file_lock, lock_path_for
 from .journal import unknown_outcomes
 
 
+def response_id(st, rid, wiki_record):
+    """Resolve the private send again under the journal lock after a model call."""
+    current = st.personal_aliases.get(rid, rid)
+    if wiki_record:
+        wiki_record["review_id"] = current
+    return current
+
+
 def live_attempt(ctx, rid):
     return file_lock(lock_path_for(ctx.root, f"paid-{rid}"), timeout=0)
 

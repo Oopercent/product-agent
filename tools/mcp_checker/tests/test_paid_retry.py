@@ -66,6 +66,37 @@ class RetryTests(unittest.TestCase):
                 dict(type="attempt", event="model_send", scope=scope, target_id=self.tid,
                      review_id=rid)])
 
+    def test_shared_id_arrives_during_model_call(self):
+        path = self.ctx.journal_path
+        for scope, text in (
+            ("consult", '{"answer":"saved","claims":[],"open_questions":[],"limitations":[]}'),
+            ("second_opinion", '{"findings":[],"limitations":["saved"]}'),
+        ):
+            def transport(*args, **kwargs):
+                private = personal_path(path)
+                self.prefix = private.read_bytes()
+                self.original = journal.parse_single(private).records[-1]["review_id"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                journal.append(path, journal.parse_single(path), [
+                    dict(type="attempt", event="script_run", scope="wiki",
+                         review_id=self.original, target_id="wiki")])
+                self.shared = path.read_bytes()
+                return modelcall.ModelReply("received", text)
+
+            with self.subTest(scope=scope), patch.object(modelcall, "chat", side_effect=transport):
+                reply = self.call(scope)
+                self.assertEqual(reply["outcome"], "completed", reply)
+                data = reply["data"]
+                self.assertNotEqual(data["review_id"], self.original)
+                saved = run_op(checkops.review_read, self.ctx, data["review_id"])["data"]
+                self.assertEqual(saved["scope"], scope)
+                self.assertEqual(saved["status"], "received")
+                for result in (data, saved):
+                    self.assertIn("saved", result["answer" if scope == "consult" else "limitations"])
+                self.assertTrue(personal_path(path).read_bytes().startswith(self.prefix))
+                self.assertEqual(path.read_bytes(), self.shared)
+                self.assertTrue(self.ctx.journal().ok)
+
     def test_direct_unknown_and_restart(self):
         for scope in ("consult", "second_opinion"):
             with self.subTest(scope=scope), patch.object(modelcall, "chat") as chat:
