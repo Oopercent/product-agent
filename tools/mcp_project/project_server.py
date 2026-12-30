@@ -62,7 +62,8 @@ def build_server(ctx: Ctx):
 
     from wikicore import team
 
-    @tool("raw_sync", "Обмен raw и решений. missing — удалённые источники знаний, retained — местные правки. Для pending передайте choices={путь: "
+    @tool("raw_sync", "Обмен raw и решений. missing — удалённые источники знаний, retained — местные правки, "
+          "skipped_personal — пропущенные личные пути общей ветки. Для pending передайте choices={путь: "
           "{version: полученная версия, use: local или remote}} после выбора владельца.", WR)
     def raw_sync(choices: dict[str, dict[str, str]] | None = None) -> dict:
         return run_op(team.raw_sync, ctx, choices)

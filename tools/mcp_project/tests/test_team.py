@@ -243,17 +243,52 @@ class Team(unittest.TestCase):
 
     def test_extra(self):
         a, b = self.roots.values()
+
+        def publish(*paths):
+            git(a, "add", "-f", *paths)
+            git(a, "-c", "user.email=test@localhost", "commit", "-m", "Shared")
+            git(a, "push", self.url, "main")
+
+        for name in ("CLAUDE.md", "custom.txt", "old.txt"):
+            (a / name).write_bytes(b"base")
+        publish("CLAUDE.md", "custom.txt", "old.txt")
+        self.call("Second")
+        self.assertEqual((b / "old.txt").read_bytes(), b"base")
         (b / "AGENTS.md").write_bytes(b"mine")
-        for path in team.EXTRA:
+        (b / "custom.txt").write_bytes(b"edited")
+        (a / "old.txt").unlink()
+        (a / ".gitlab-ci.yml").write_bytes(b"new")
+        private = [folder + "/note" for folder in team.PRIVATE]
+        for path in private:
+            (b / path).parent.mkdir(parents=True, exist_ok=True)
+            (b / path).write_bytes(b"private")
+            (a / path).write_bytes(b"shared")
+        clean = (".gitignore", ".gitattributes", "CLAUDE.md")
+        for path in (*clean, "AGENTS.md", "custom.txt"):
             with (a / path).open("ab") as f:
                 f.write(b"\n# shared\n")
-        git(a, "add", "-f", *team.EXTRA)
-        git(a, "-c", "user.email=test@localhost", "commit", "-m", "Shared")
-        git(a, "push", self.url, "main")
-        self.assertEqual(self.call("Second")["retained"], ["AGENTS.md"])
+        publish(*clean, "AGENTS.md", "custom.txt", "old.txt", ".gitlab-ci.yml", *private)
+        with patch.dict(os.environ, self.env("Second")):
+            reply = run_op(team.raw_sync, self.clients["Second"])
+        self.assertEqual(reply["data"]["retained"], ["AGENTS.md", "custom.txt"])
+        for path in private:
+            self.assertIn(path, " ".join(reply["warnings"]))
+            self.assertEqual((b / path).read_bytes(), b"private")
+        self.assertFalse((b / "old.txt").exists())
+        self.assertEqual((b / ".gitlab-ci.yml").read_bytes(), b"new")
+        self.assertEqual((b / "custom.txt").read_bytes(), b"edited")
         self.assertEqual((b / "AGENTS.md").read_bytes(), b"mine")
-        for path in team.EXTRA[:2]:
+        for path in clean:
             self.assertIn(b"# shared", (b / path).read_bytes())
+
+        (a / private[0]).unlink()
+        publish(private[0])
+        self.doc("Second", "trigger automatic push")
+        sync = self.call("Second")
+        self.assertIn(private[0], sync["skipped_personal"])
+        self.assertEqual((b / private[0]).read_bytes(), b"private")
+        self.assertEqual(git(self.url, "show", "main:custom.txt"), "base\n# shared")
+        self.assertEqual(git(self.url, "show", "main:" + private[1]), "shared")
 
     def test_queue(self):
         def claim(name):

@@ -20,8 +20,13 @@ QUEUE = "refs/heads/product-agent-queue"
 RAW = ("raw/", "workspace/decisions/", "workspace/web_search/")
 WIKI = ("wiki/", "workspace/approved_copies/", "workspace/verdicts/")
 WEB = "workspace/web_search/_ledger.jsonl"
-EXTRA = (".gitignore", ".gitattributes", "AGENTS.md")
+PRIVATE = ("workspace/tasks", "workspace/dialog_memory", "workspace/verdicts_personal",
+           "workspace/web_search_personal")
 CONFIG = "workspace/config/team.json"
+
+
+def personal(rel):
+    return "/".join(part.rstrip(" .").casefold() for part in rel.split("/")[:2]) in PRIVATE
 
 
 def stop(message, obj=None, code="operation_incomplete"):
@@ -186,9 +191,11 @@ class Repo:
         return (lines(self.git("diff", "--no-renames", "--name-only", "-z", "HEAD", *args, binary=True))
                 | lines(self.git("ls-files", "-o", "--exclude-standard", "-z", *args, binary=True)))
 
-    def path(self, rel):
+    def path(self, rel, *, incoming=False):
         p = self.root / rel
-        if ((rel not in EXTRA and not rel.startswith(RAW + WIKI + ("workspace/config/",))) or
+        if ((not incoming and not rel.startswith(RAW + WIKI)) or personal(rel) or
+                "\\" in rel or ":" in rel or any(
+                    part.rstrip(" .").casefold() in ("", ".git") for part in rel.split("/")) or
                 p.resolve() != p.absolute() or not p.resolve().is_relative_to(self.root)
                 or p.is_symlink() or p.is_junction()):
             stop("Недопустимый путь обмена", rel)
@@ -202,8 +209,8 @@ class Repo:
             stop("Обмен поддерживает только обычные файлы", path)
         return self.git("cat-file", "--filters", rev + ":" + path, binary=True)
 
-    def put(self, rel, data):
-        p = self.path(rel)
+    def put(self, rel, data, *, incoming=False):
+        p = self.path(rel, incoming=incoming)
         if data is None:
             p.unlink(missing_ok=True)
         else:
@@ -224,23 +231,35 @@ class Repo:
 
     def pull(self, choices=None, keep_wiki=False):
         choices = choices or {}
-        dirty = self.changes(RAW + WIKI + EXTRA)
+        dirty = lines(self.git("diff", "--no-renames", "--name-only", "-z", "HEAD", binary=True))
+        tree = self.git("ls-tree", "-r", "-z", self.tip, binary=True)
+        tracked = {}
+        for entry in tree.split(b"\0"):
+            if entry:
+                meta, name = entry.split(b"\t", 1)
+                tracked[name.decode()] = meta.startswith(b"100755 ")
         incoming = lines(self.git("diff", "--no-renames", "--name-only", "-z",
                                   self.head, self.tip, binary=True))
+        self.state["skipped_personal"] = sorted(p for p in tracked.keys() | incoming if personal(p))
         conflicts = self.state.setdefault("conflicts", {})
         for path in sorted(incoming):
-            if path not in EXTRA and not path.startswith(RAW + WIKI + ("workspace/config/",)):
+            if personal(path):
                 continue
-            p = self.path(path)
+            p = self.path(path, incoming=True)
             remote = self.blob(self.tip, path)
             local = p.read_bytes() if p.is_file() else None
+            executable = tracked.get(path, False)
             if local == remote:
+                if (os.name != "nt" and local is not None and path not in dirty
+                        and bool(p.stat().st_mode & 0o100) != executable):
+                    mode = p.stat().st_mode
+                    p.chmod(mode | 0o100 if executable else mode & ~0o111)
                 conflicts.pop(path, None)
                 continue
             if path.startswith(WIKI) and keep_wiki:
                 stop("Общая wiki изменилась во время работы. Сохраните локальную версию.")
             if path in dirty or local != self.blob(self.head, path):
-                if path in EXTRA or path.startswith("workspace/config/"):
+                if not path.startswith(RAW + WIKI):
                     self.state.setdefault("retained", {})[path] = self.tip
                     continue
                 if path == WEB:
@@ -258,12 +277,16 @@ class Repo:
                 continue
             if (p.read_bytes() if p.is_file() else None) != local:
                 stop("Файл изменился во время получения. Повторите обмен.", path)
-            self.put(path, remote)
+            self.put(path, remote, incoming=True)
+            if os.name != "nt" and executable:
+                p.chmod(p.stat().st_mode | 0o100)
         self.advance(self.tip)
         retained = self.state.get("retained", {})
         if retained:
-            changed = self.changes(EXTRA + ("workspace/config/",))
-            self.state["retained"] = {p: rev for p, rev in retained.items() if p in changed}
+            changed = lines(self.git("diff", "--name-only", "--no-renames", "-z", "HEAD", binary=True))
+            self.state["retained"] = {
+                p: rev for p, rev in retained.items()
+                if p in changed or (p not in tracked and self.path(p, incoming=True).exists())}
         self.state["updated"] = stamp()
         self.save()
         return self.select(choices)
@@ -442,7 +465,8 @@ class Repo:
                 if paths:
                     self.send(paths)
                 return dict(updated=self.state["updated"], pending=pending, deferred=sorted(held),
-                            retained=sorted(self.state.get("retained", {})), missing=self.missing)
+                            retained=sorted(self.state.get("retained", {})), missing=self.missing,
+                            skipped_personal=self.state["skipped_personal"])
             except OpError as e:
                 if e.code != "dependency_unavailable" or attempt == 2:
                     raise
@@ -646,13 +670,20 @@ def enabled():
     return bool(os.getenv("KNOWLEDGE_GIT_URL"))
 
 
+def pull_warnings(data):
+    if data.get("retained"):
+        yield "Сохранены местные правки. Сравните с общей версией: " + ", ".join(sorted(data["retained"]))
+    if data.get("skipped_personal"):
+        yield "Обмен пропустил личные пути из общей ветки: " + ", ".join(data["skipped_personal"])
+
+
 def notices(res):
     data = res.data
     if data.get("missing"):
         res.warn("Из raw удалены источники со знаниями в wiki. Проверьте source_remove: "
                  + ", ".join(data["missing"]))
-    if data.get("retained"):
-        res.warn("Сохранены местные правки. Сравните с общей версией: " + ", ".join(data["retained"]))
+    for warning in pull_warnings(data):
+        res.warn(warning)
     if data.get("pending"):
         res.warn("Есть изменения raw, требующие выбора. Вызовите raw_sync.")
 
@@ -731,17 +762,16 @@ def dispatch(fn, args, kwargs, invoke):
             if repo.state.get("work") or repo.changes(WIKI):
                 stop("Сначала завершите и отправьте изменения wiki")
             repo.pull()
-            return invoke()
-        if name in QUEUED:
+            reply = invoke()
+        elif name in QUEUED:
             reply = repo.perform(name, params, invoke, ctx)
-            if repo.state.get("retained"):
-                reply.setdefault("warnings", []).append(
-                    "Сохранены местные правки: " + ", ".join(sorted(repo.state["retained"])))
-            return reply
-        result = invoke()
-        if result["outcome"] == "completed":
-            try:
-                result.setdefault("data", {})["sync"] = repo.sync()
-            except OpError as exc:
-                result.setdefault("warnings", []).append("Сохранено локально. Повторите raw_sync. " + exc.message)
-        return result
+        else:
+            reply = invoke()
+            if reply["outcome"] == "completed":
+                try:
+                    reply.setdefault("data", {})["sync"] = repo.sync()
+                except OpError as exc:
+                    reply.setdefault("warnings", []).append("Сохранено локально. Повторите raw_sync. " + exc.message)
+        for warning in pull_warnings(repo.state):
+            reply.setdefault("warnings", []).append(warning)
+        return reply
