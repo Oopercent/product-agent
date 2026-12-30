@@ -95,8 +95,27 @@ class Result:
 
 
 def run_op(fn, *args, **kwargs) -> dict:
+    if not args or _nested.get():
+        return _invoke(fn, *args, **kwargs)
+    ctx = args[0]
+    if "initial_sync" in getattr(ctx, "__dict__", {}):
+        from .team import wait_initial
+        try:
+            wait_initial(ctx)
+        except OpError as exc:
+            return Result().fail(exc)
+    reply = _dispatch(fn, *args, **kwargs)
+    name = getattr(fn, "__name__", None)
+    if name == "source_remove" and reply.get("data", {}).get("preview") is False:
+        ctx.team_notice = None
+    if isinstance(getattr(ctx, "team_notice", None), str) and ctx.team_notice and name != "raw_sync":
+        reply.setdefault("warnings", []).append(ctx.team_notice)
+    return reply
+
+
+def _dispatch(fn, *args, **kwargs) -> dict:
     import os
-    if not os.getenv("KNOWLEDGE_GIT_URL") or not args or _nested.get():
+    if not os.getenv("KNOWLEDGE_GIT_URL"):
         return _invoke(fn, *args, **kwargs)
     from .team import dispatch
     token = _nested.set(True)

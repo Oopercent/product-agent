@@ -62,13 +62,14 @@ def build_server(ctx: Ctx):
 
     from wikicore import team
 
-    @tool("raw_sync", "Обмен raw и решений. Для pending передайте choices={путь: "
+    @tool("raw_sync", "Обмен raw и решений. missing — удалённые источники знаний, retained — местные правки. Для pending передайте choices={путь: "
           "{version: полученная версия, use: local или remote}} после выбора владельца.", WR)
     def raw_sync(choices: dict[str, dict[str, str]] | None = None) -> dict:
         return run_op(team.raw_sync, ctx, choices)
 
-    @tool("source_remove", "Убрать знания удалённого raw. Без owner_statement показать план. "
-          "Для исполнения передайте слова владельца, changes=[{page,expected_sha256,content}] "
+    @tool("source_remove", "Удалить знания и файлы пары PDF/EPUB. changes=[] — только план. "
+          "Без changes удаление сразу, если правки не нужны. Для чужой версии нужен owner_statement. "
+          "Передайте changes=[{page,expected_sha256,content}] "
           "для смешанных страниц и входящих ссылок, choices как в raw_sync.", WR)
     def source_remove(path: str, changes: list[dict[str, str]] | None = None,
                       owner_statement: str | None = None,
@@ -279,13 +280,9 @@ def build_server(ctx: Ctx):
 def main() -> None:
     ctx = make_ctx()
     from wikicore import team
-    if team.enabled():
-        reply = run_op(team.raw_sync, ctx)
-        if reply.get("error"):
-            ctx.team_notice = getattr(ctx, "team_notice", None) or reply["error"]["message"]
-        elif reply["data"].get("pending"):
-            ctx.team_notice = "Есть изменения raw, требующие выбора. Вызовите raw_sync."
-    build_server(ctx).run()
+    server = build_server(ctx)
+    team.startup(ctx)
+    server.run()
 
 
 if __name__ == "__main__":

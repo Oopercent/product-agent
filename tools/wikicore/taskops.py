@@ -2124,7 +2124,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
           "explanation — объект, поля по одной строке до 500 знаков. В работе: next_step. "
           "Ожидание: waiting_for (кого), waiting_on (чего). Отложена: return_date (ГГГГ-ММ-ДД) "
           "и/или return_event. Готова к передаче: deliverable, отдельно spec и events "
-          "{path,sha256}, pages [{page,sha256}]. Завершена: outcome. Отменена: reason. owner_statement — "
+          "{path,sha256}, pages [{page,sha256}]. Отменённые ingest не мешают передаче. Завершена: outcome. Отменена: reason. owner_statement — "
           "дословные слова владельца, обязательны для отсрочки и её изменения, отмены, "
           "выхода из закрытого статуса, завершения без уровня или L2 без принятого текущего "
           "комплекта. Остальные правки пояснения свободны. Запись не является независимым "
@@ -2385,7 +2385,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
 def _check_transfer(ctx, task_id, card, spec, events, pages):
     from .ledger import ingest_states
     for ing in ingest_states(ctx.log_state()).values():
-        if ing.begin.get("task_id") == task_id and not ing.finished:
+        if ing.begin.get("task_id") == task_id and not ing.finished and not ing.cancelled:
             raise OpError("operation_incomplete", "Ingest задачи не завершён", ing.ingest_id)
     if card.level == "L2":
         cur = current_result(ctx.vault.root, task_id, card)

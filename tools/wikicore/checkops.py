@@ -266,6 +266,9 @@ def review_read(res, ctx: CheckerCtx, review_id: str, finding_id: str | None = N
         raise OpError("invalid_argument", "finding_id: ожидался непустой идентификатор замечания")
     st = ctx.journal()
     s = review_summary(st, _rid(review_id))
+    if review_id in st.personal_aliases:
+        res.data["personal_review_id"] = st.personal_aliases[review_id]
+        res.warn("Номер совпал с личной проверкой. Для неё используйте personal_review_id.")
     if s is None:
         raise OpError("not_found", "проверка не найдена", review_id)
     if finding_id is not None:

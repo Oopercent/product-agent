@@ -38,6 +38,7 @@ class JournalState:
     records: list[dict] = field(default_factory=list)
     last_sha: str | None = None
     problems: list[str] = field(default_factory=list)
+    personal_aliases: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -56,15 +57,38 @@ def personal_path(path):
     return path.parent.with_name("verdicts_personal") / JOURNAL_NAME
 
 
+def _translate(rec, mapping):
+    item = rec.copy()
+    for key in ("review_id", "retry_of"):
+        if item.get(key) in mapping:
+            item[key] = mapping[item[key]]
+    if "unknown_outcomes_acknowledged" in item:
+        item["unknown_outcomes_acknowledged"] = [
+            mapping.get(i, i) for i in item["unknown_outcomes_acknowledged"]]
+    return item
+
+
 def parse_journal(path: Path) -> JournalState:
     shared = parse_single(path)
     if path.parent.name != "verdicts":
         return shared
     private = parse_single(personal_path(path))
     ids = {r["review_id"] for r in shared.records if r.get("review_id")}
-    if any(r.get("review_id") in ids for r in private.records):
-        shared.problems.append("совпадение номеров проверок в двух журналах")
-    shared.records.extend(private.records)
+    # Alias only in the merged view. A leading zero never changes the next counter.
+    personal = {r["review_id"] for r in private.records if r.get("review_id")}
+    used = ids | personal
+    aliases = {}
+    for rid in sorted(ids & personal):
+        parts = rid.split("-")
+        if len(parts) < 3:
+            shared.problems.append("некорректный номер проверки")
+            continue
+        while "-".join(parts) in used:
+            parts[2] = "0" + parts[2]
+        aliases[rid] = "-".join(parts)
+        used.add(aliases[rid])
+    shared.personal_aliases = aliases
+    shared.records.extend(_translate(r, aliases) for r in private.records)
     shared.problems.extend(private.problems)
     return shared
 
@@ -131,7 +155,10 @@ def append(path: Path, st: JournalState, recs: list[dict]) -> list[dict]:
         local = parse_single(path)
         if not local.ok:
             raise OpError("operation_incomplete", "повреждён журнал проверок")
-        out = _append_local(path, local, recs)
+        aliases = st.personal_aliases if scopes & PERSONAL else {}
+        reverse = {v: k for k, v in aliases.items()}
+        out = _append_local(path, local, [_translate(r, reverse) for r in recs])
+        out = [_translate(r, aliases) for r in out]
         st.records.extend(out)
         return out
     return _append_local(path, st, recs)

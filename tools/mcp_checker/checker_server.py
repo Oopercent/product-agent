@@ -115,7 +115,8 @@ def build_server(ctx: checkops.CheckerCtx):
                                         question, materials, owner_statement, follow_up_of,
                                         retry_receipt, retry_owner_statement)
 
-    @tool("review_read", "Прочитать проверку: вердикт, версии, охват (script_checks, "
+    @tool("review_read", "При совпадении номеров personal_review_id указывает личную проверку. "
+          "Прочитать проверку: вердикт, версии, охват (script_checks, "
           "model_check, calculation_reexecuted), ограничения, непроверенные части, замечания "
           "и отметки владельца; для прежних plan_review plan_current и current_plan_sha256 "
           "показывают актуальность при чтении. Для второго мнения — вопрос, owner_statement, "

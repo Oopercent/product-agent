@@ -48,6 +48,9 @@ def save_state(root, relative_path, state):
 
 def attach_pair_sources(root, sources):
     """Фиксируем связь с публикацией в журнале ingest, не доверяя заголовку md."""
+    from .removal import portable_header
+    from .paths import Vault
+    vault = Vault(root)
     cache = {}
     recorded = set()
     for source in sources:
@@ -74,8 +77,19 @@ def attach_pair_sources(root, sources):
                 pass
         for original in candidates:
             if original not in cache:
-                cache[original] = load_state(root, original) or {}
+                state = load_state(root, original) or {}
+                if not state:
+                    file = vault.resolve_vault_rel(original, [vault.raw])
+                    if file.is_file():
+                        state = {"portable_hash": sha256_file(file)}
+                cache[original] = state
             state = cache[original]
+            if state.get("portable_hash"):
+                with (Path(root) / path).open("rb") as stream:
+                    header = stream.read(16384)
+                if portable_header(header, original, state["portable_hash"]):
+                    source["pair_original"] = original
+                    break
             if state.get('status') == 'completed' and path in state['outputs']:
                 source['pair_original'] = original
                 if original not in recorded and state.get('removed_outputs'):

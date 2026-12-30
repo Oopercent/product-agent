@@ -745,7 +745,8 @@ def register(m, ctx, tool, RO, WR):
           'добавляет только ссылку на запись решения в sources. Без decision_id создаётся '
           'запись решения со старым и новым текстом. Шаги: решение, эталон, страница, '
           'каталог, log. Если передан content, он должен дословно совпадать с approved_content. '
-          'В ответе diff подтверждённой правки.', WR)
+          'В ответе diff подтверждённой правки. В командном ingest связанную страницу, '
+          'решение и эталон сервер отправит при ingest_finish.', WR)
     def wiki_page_amend_tool(page: str, expected_sha256: str, expected_baseline_sha256: str,
                              approved_content: str, reason: str,
                              decision_id: str | None = None, content: str | None = None) -> dict:
