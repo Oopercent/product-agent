@@ -23,7 +23,7 @@ description: Выполняй задачу по карточке, сохраня
    1. Сопоставь комплект с критериями готовности карточки. Покажи невыполненное и ограничения.
    2. Если в карточке есть раздел «Каркас и формат результата», сверь разделы основного файла с каркасом и проверь объём (task-card.md, «Каркас и формат результата»). Расхождения и превышение покажи владельцу вместе с результатом.
    3. Запиши в раздел «Оставшаяся работа, блокеры и следующий шаг» фактическую модель и уровень усилий.
-   4. Если на этапе execute владелец давал оценочные реплики, выполни обзор по навыку dialog-memory. Просьбу о рефлексии включи в сообщение с результатом. Если этап проекта завершается handoff, обзор выполняет handoff.
+   4. Если на этапе execute владелец давал оценочные реплики, выполни обзор по навыку learn. Просьбу о рефлексии включи в сообщение с результатом. Если этап проекта завершается handoff, обзор выполняет handoff.
 6. Пройди нужный маршрут из раздела «Результат». Если результат опубликован, продолжи ingest.
 7. Когда выполнены все критерии готовности карточки, поставь задаче статус «Завершена» (task-card.md, «Статус задачи»).
 
@@ -82,7 +82,7 @@ description: Выполняй задачу по карточке, сохраня
 
 **Методические материалы.** Делай их рабочим инструментом: впереди шаги с результатом и критериями готовности, шаблоны и сценарий работы; теория и история метода — кратким приложением. Владелец использует такие материалы для работы, а не для изучения.
 
-**Схемы.** Схему в результате выбирай и пиши по навыку diagrams.
+**Схемы.** Схему в результате выбирай и пиши по навыку diagram.
 
 **Пробелы.** По каждому пробелу из раздела «Пробелы знаний и допущения» решает владелец: закрыть в этой задаче, вынести в отдельную задачу со ссылкой на исходную или отклонить. Пометку «известный пробел, см. задачу N» на странице wiki ставит ingest опубликованного комплекта. Утверждения без страницы wiki пометь в публикуемом комплекте.
 
@@ -130,4 +130,4 @@ description: Выполняй задачу по карточке, сохраня
 
 ## Используемые операции
 
-task_read, task_status, task_set_status, task_update, task_decision_add, task_decision_change, task_archive_read, task_file_read, task_file_create, task_file_patch, task_file_replace, calculation_run, calculation_read, result_update, result_add_attachment, result_accept, result_publish, result_export, web_search_run, web_record_read, web_record_check, web_page_fetch, web_page_read, web_page_excerpt_check; навыки query, plan, ingest, handoff, dialog-memory, decision и подключённые навыки внешних систем.
+task_read, task_status, task_set_status, task_update, task_decision_add, task_decision_change, task_archive_read, task_file_read, task_file_create, task_file_patch, task_file_replace, calculation_run, calculation_read, result_update, result_add_attachment, result_accept, result_publish, result_export, web_search_run, web_record_read, web_record_check, web_page_fetch, web_page_read, web_page_excerpt_check; навыки query, plan, ingest, handoff, learn, decision и подключённые навыки внешних систем.

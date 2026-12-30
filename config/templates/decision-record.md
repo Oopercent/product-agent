@@ -4,7 +4,7 @@
 
 ```
 ---
-id: DR-ГГГГ-ММ-ДД-NN
+id: DR-ГГММДД-NN            # в общей базе с кодом участника в конце
 title: короткое название
 kind: definition | formula | methodology | finding | conflict
 status: accepted | superseded | rejected
