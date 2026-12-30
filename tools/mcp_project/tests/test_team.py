@@ -419,6 +419,11 @@ class LocalRemoval(unittest.TestCase):
             journal.append(path, st, [dict(type="mark", review_id=alias)])
             self.assertEqual(len(journal.review_summary(journal.parse_journal(path), alias)["marks"]), 1)
             self.assertEqual(len(journal.parse_single(path).records), 1)
+            retry = dict(type="attempt", scope="verify", review_id="RV-270101-002-abcd",
+                         retry_of=[alias], retry_receipt={"review_id": alias})
+            journal.append(path, st, [retry])
+            self.assertEqual(journal.parse_single(journal.personal_path(path)).records[-1]["retry_of"], [rid])
+            self.assertEqual(journal.parse_journal(path).records[-1]["retry_receipt"]["review_id"], alias)
 
     def test_mixed_and_approved(self):
         from wikicore import approval, ledger

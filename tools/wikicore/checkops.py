@@ -347,7 +347,7 @@ def review_status(res, ctx: CheckerCtx, review_id: str):
         if s["scope"] in ("consult", SECOND_OPINION_SCOPE):
             token = paidretry.receipt(st, s["scope"], s["target_id"], review_id)
             if token:
-                if paidretry.is_live(ctx, review_id):
+                if paidretry.is_live(ctx, review_id, st):
                     res.data.update(status="in_progress", review_id=review_id,
                                     scope=s["scope"], target_id=s["target_id"])
                     return

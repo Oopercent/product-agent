@@ -8,7 +8,8 @@ def live_attempt(ctx, rid):
     return file_lock(lock_path_for(ctx.root, f"paid-{rid}"), timeout=0)
 
 
-def is_live(ctx, rid):
+def is_live(ctx, rid, st):
+    rid = next((key for key, alias in st.personal_aliases.items() if alias == rid), rid)
     # Вызывается под замком журнала. Держатель захватил замок попытки до
     # записи model_send. После аварийного завершения процесса ОС освободит замок.
     try:
@@ -20,9 +21,9 @@ def is_live(ctx, rid):
         return True
 
 
-def require_idle(ctx, unknown):
+def require_idle(ctx, unknown, st):
     for row in unknown:
-        if row["status"] == "no_outcome_recorded" and is_live(ctx, row["review_id"]):
+        if row["status"] == "no_outcome_recorded" and is_live(ctx, row["review_id"], st):
             raise OpError("dependency_unavailable", "модельный запрос выполняется",
                           dict(status="in_progress", review_id=row["review_id"]))
 
@@ -39,7 +40,7 @@ def receipt(st, scope, target, rid):
 
 def direct_retry(ctx, st, scope, task_id, presented, permission):
     unknown = unknown_outcomes(st, scope, task_id)
-    require_idle(ctx, unknown)
+    require_idle(ctx, unknown, st)
     if not unknown and presented is None and permission is None:
         return {}
     if not isinstance(presented, dict) or not isinstance(permission, str) or not permission.strip():

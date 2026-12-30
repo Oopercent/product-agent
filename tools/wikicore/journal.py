@@ -58,13 +58,17 @@ def personal_path(path):
 
 
 def _translate(rec, mapping):
+    if not mapping:
+        return rec
     item = rec.copy()
-    for key in ("review_id", "retry_of"):
-        if item.get(key) in mapping:
-            item[key] = mapping[item[key]]
-    if "unknown_outcomes_acknowledged" in item:
-        item["unknown_outcomes_acknowledged"] = [
-            mapping.get(i, i) for i in item["unknown_outcomes_acknowledged"]]
+    for key in ("review_id", "retry_of", "unknown_outcomes_acknowledged"):
+        value = item.get(key)
+        if isinstance(value, list):
+            item[key] = [mapping.get(i, i) for i in value]
+        elif isinstance(value, str):
+            item[key] = mapping.get(value, value)
+    if isinstance(item.get("retry_receipt"), dict):
+        item["retry_receipt"] = _translate(item["retry_receipt"], mapping)
     return item
 
 
