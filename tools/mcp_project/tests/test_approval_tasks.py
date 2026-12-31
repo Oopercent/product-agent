@@ -974,9 +974,10 @@ def attachment_checks(ctx, root):
 def fail_fast_checks(ctx):
     from mcp_project import project_server as PS
     original = builtins.__import__
-    for module in ("approval", "taskops"):
+    for package, module in (("wikicore.areas.wiki", "approval"),
+                            ("wikicore.areas.tasks", "taskops")):
         def missing(name, globals=None, locals=None, fromlist=(), level=0):
-            if name == "wikicore" and module in fromlist:
+            if name == package and module in fromlist:
                 raise ImportError("test missing " + module)
             return original(name, globals, locals, fromlist, level)
         with patch("builtins.__import__", side_effect=missing), \
@@ -992,7 +993,7 @@ def fail_fast_checks(ctx):
 from mcp_project import project_server as PS
 original = builtins.__import__
 def missing(name, globals=None, locals=None, fromlist=(), level=0):
-    if name == 'wikicore' and {module!r} in fromlist:
+    if name == {package!r} and {module!r} in fromlist:
         raise ImportError('test missing {module}')
     return original(name, globals, locals, fromlist, level)
 builtins.__import__ = missing

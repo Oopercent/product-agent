@@ -4,12 +4,13 @@
 
 ## Назначение сервера
 
-Операции checker объявлены в `checker_server.py`, чтение wiki_ro в
-[`wikiro.py`](../wikicore/wikiro.py). [Как добавить операцию](../README.md#как-добавить-операцию).
+Операции checker объявлены в `checker_server.py`, операции wiki_ro в
+[`wikiroserver.py`](../wikicore/entry/wikiroserver.py).
+Страницы читает [`wikireader.py`](../wikicore/areas/wiki/wikireader.py). [Как добавить операцию](../README.md#как-добавить-операцию).
 
 Сервер выполняет скриптовый lint wiki. По запросу владельца он даёт второе мнение (`second_opinion`) и проводит консультацию (`codex_consult`). Модель может читать wiki четырьмя операциями wiki_ro. Каждое чтение учитывается квитанцией. Сервер ведёт журнал попыток, замечаний и отметок владельца. Содержательную полноту переноса из raw в wiki проверяет навык audit.
 
-Lint при `ingest_finish` и после `review_correction` выполняет тот же код (`wikicore/checkops.py`) внутри процесса project (`wikicore/checkerlink.py`). Журнал общий, запись в него защищена межпроцессной блокировкой `journal`, поэтому `review_read`/`review_status` этого сервера видят и проверки, выполненные внутри project.
+Lint при `ingest_finish` и после `review_correction` выполняет тот же код (`wikicore/areas/checks/checkops.py`) внутри процесса project (`wikicore/areas/checks/checkerlink.py`). Журнал общий, запись в него защищена межпроцессной блокировкой `journal`, поэтому `review_read`/`review_status` этого сервера видят и проверки, выполненные внутри project.
 
 Если один участник на двух компьютерах получил одинаковые номера общей и личной проверок, `review_read` по исходному номеру показывает общую и возвращает `personal_review_id`. Используй это значение для чтения личной проверки и отметок по ней. В сводном списке у её счётчика появляется дополнительный ноль слева. Сервер проверяет цепочки по отдельности и сохраняет отметки в соответствующем журнале с исходным номером. Если общая проверка пришла во время запроса, `second_opinion` и `codex_consult` сохраняют ответ в личном журнале. Передай полученный `review_id` прямо в `review_read`, чтобы открыть этот ответ.
 
@@ -21,11 +22,12 @@ py -3.13 -B launch.py machine.json checker
 
 Транспорт — MCP stdio, внутреннее имя `product-agent-checker`.
 [Подключения и зависимости](../README.md). Вызовы моделей
-выполняет `wikicore/modelhttp.py` или `wikicore/modelcodex.py`.
+выполняют `wikicore/external/modelapi.py` через `wikicore/external/modelhttp.py`
+или `wikicore/external/modelcodex.py`.
 
 Для проверки веб-оснований checker читает записи через
-[web_record_store.py](../wikicore/web_record_store.py), а страницы и выдержки проверяет
-через [web_page.py](../wikicore/web_page.py). Хранилище открывается с `read_only=True`,
+[web_record_store.py](../wikicore/areas/web/web_record_store.py), а страницы и выдержки проверяет
+через [web_page.py](../wikicore/areas/web/web_page.py). Хранилище открывается с `read_only=True`,
 без создания каталогов, пробных файлов и блокировок. Для wiki учитываются только
 опубликованные основания.
 
@@ -37,7 +39,7 @@ py -3.13 -B launch.py machine.json checker
 | Схема / корень | `schema_version: 1`, `storage.root: '%KNOWLEDGE_ROOT%'` |
 | Правила формы | `<storage.root>/workspace/config/lint.yaml` |
 | Лимит ingest | `services.checker.limits.lint_script_runs_per_ingest`: скриптовые запуски по логическому источнику/версии |
-| Провайдер / протокол | `services.checker.provider` выбирает поставщика по `protocol` провайдера. `openai_chat_completions` (`routerai`): код добавляет `/chat/completions`, если суффикса ещё нет. `codex_cli`: одноразовый `codex exec` под подпиской ChatGPT, модуль `wikicore/modelcodex.py` |
+| Провайдер / протокол | `services.checker.provider` выбирает поставщика по `protocol` провайдера. `openai_chat_completions` (`routerai`): код добавляет `/chat/completions`, если суффикса ещё нет. `codex_cli`: одноразовый `codex exec` под подпиской ChatGPT, модуль `wikicore/external/modelcodex.py` |
 | API-ключ | HTTP: значение `ROUTERAI_API_KEY` из окружения процесса; в YAML хранится только имя переменной. `codex_cli`: ключей нет, вход через ChatGPT в отдельном `codex_home`; ключи API дочернему процессу не передаются |
 | Модель | AGENT_CHECKS выбирает codex, api или off. Для Codex действуют model и reasoning_effort провайдера. Для API действует AGENT_CHECK_MODEL или services.checker.api_model. |
 | Профиль `codex_cli` | Поля провайдера: `model`, `reasoning_effort`, `codex_home` (абсолютный путь, `%LOCALAPPDATA%` раскрывается), `context_window_tokens`, `effective_context_window_percent`, `materials_limit_tokens`, необязательный `executable` (иначе самая свежая сборка в `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\`). `context_tokens` сервиса не больше эффективного окна. До запуска: потолок материалов и вместимость запроса с резервом ответа; при превышении — отказ без отправки. Исходы: процесс не дошёл до `turn.started` — `not_sent`; `turn.failed` — `error`; тайм-аут или обрыв без конечного события — `unknown` (дерево процессов останавливается, повтора и перехода на HTTP нет); `turn.completed` — `received`, вызов `request_user_input` или инструмента вне профиля делает ответ непригодным. Доступные счётчики токенов сохраняются в журнале |
@@ -99,7 +101,7 @@ py -3.13 -B launch.py machine.json checker
 
 ### Второе мнение (second_opinion)
 
-Вызывается только по прямому слову владельца на каждый вызов, всегда с task_id; лимита попыток нет. Код — `wikicore/secondopinion.py`.
+Вызывается только по прямому слову владельца на каждый вызов, всегда с task_id; лимита попыток нет. Код — `wikicore/areas/checks/secondopinion.py`.
 
 Материалы `{kind, ref, expected_sha256}` (до 20, без повторов):
 
@@ -128,7 +130,7 @@ py -3.13 -B launch.py machine.json checker
 | `codex-cli 0.179.0-alpha.5.1` | `eec68e349be489dae916a63c8d63ded1e5ed4467d8938672f48fd8fcd3f47e57` |
 | `codex-cli 0.180.0-alpha.5.1` (Mac, Apple Silicon) | `6101acfa1c3c67baa1e6134fd4012f9aae121691855aaf9261ed6625e878cbf0` |
 
-[Адаптер](../wikicore/modelcodex.py) записывает общие ограничения и инструкцию операции в отдельный временный файл UTF-8. Через `-c model_instructions_file=…` передаётся только путь. CLI заменяет базовое сообщение агента-программиста отдельным сообщением `developer` в массиве `input`. Верхнего поля `instructions` у этой сборки нет. В контрольном запросе без замены базовое сообщение занимало 18 141 символ. Пакет поступает через stdin в сообщении `user`, включая историю, код и материалы. Изображения прикладываются по порядку через `-i`. Схема задаётся отдельно через `--output-schema`. Для HTTP сохраняется прежний формат.
+[Адаптер](../wikicore/external/modelcodex.py) записывает общие ограничения и инструкцию операции в отдельный временный файл UTF-8. Через `-c model_instructions_file=…` передаётся только путь. CLI заменяет базовое сообщение агента-программиста отдельным сообщением `developer` в массиве `input`. Верхнего поля `instructions` у этой сборки нет. В контрольном запросе без замены базовое сообщение занимало 18 141 символ. Пакет поступает через stdin в сообщении `user`, включая историю, код и материалы. Изображения прикладываются по порядку через `-i`. Схема задаётся отдельно через `--output-schema`. Для HTTP сохраняется прежний формат.
 
 Во всех профилях используется прямой режим инструментов. В запросе остаются описания инструментов (`additional_tools`), служебные инструкции о навыках и правах (`developer`) и описание среды (`user`). CLI объявляет `message_user.request_user_input` даже без wiki. При подключении wiki добавляются четыре операции чтения и три служебные функции ресурсов MCP. Запрос ввода или вызов за пределами профиля делает ответ непригодным. Бюджет чтения указан в самой инструкции. Если для выдачи wiki нет места, сервер выбирает профиль без wiki и заново оценивает окончательный запрос.
 
@@ -155,7 +157,7 @@ py -3.13 -B launch.py machine.json checker
 1. Сохрани прежний путь и каталог. Создай рядом новый каталог с номером версии, не перезаписывая существующий. Скопируй поставку CLI целиком, включая соседние программы запуска, песочницы и code-mode, а также поставляемый отдельно `rg.exe`. Сверь SHA-256 каждого файла с оригиналом через `Get-FileHash -Algorithm SHA256`. Проверь версию копии через `--version`.
 2. В отдельной тестовой копии tools и конфигурации укажи абсолютный путь к кандидату в `providers.codex.executable`. Рабочий путь оставь прежним. Из тестового `tools` выполни в PowerShell `& $env:AGENT_PYTHON -B mcp_checker/tests/check_codex_instructions.py`. Тест берёт профиль из файла по AGENT_CONFIG, раскрывает переменную AGENT_CODEX, допускает кандидата только в своём процессе, использует временную базу, отдельный CODEX_HOME и имитатор Responses на 127.0.0.1. Сверь напечатанные версию, SHA-256 и модель с кандидатом.
 3. Проверь код выхода 0 и итоговое `OK`. Тест сверяет тела запросов и продолжений, роли, маркеры, схему, инструменты, изображения, квитанции и запреты. Контрольные случаи отключают замену, меняют ключ и подставляют пустой или отсутствующий файл. При расхождении изучи изменения CLI и повтори приёмку. Не добавляй непроверенную сборку.
-4. После успеха добавь точную тройку в `VERIFIED_CLI` тестовой копии `wikicore/modelcodex.py`. Сохрани прежнюю тройку. При смене модели обнови примеры модели в проверках. Запусти остальные `check_codex_*.py` в тестах checker, project и audit. Эти сценарии создают собственные настройки без явного пути. В тестовом процессе передавай путь кандидата в штатный `find_codex` через `dataclasses.replace(settings, executable=путь)` и сверяй путь запускаемого CLI. Проверку `verified_cli` оставь включённой. Используй только локальные имитаторы. Выполни `& $env:AGENT_PYTHON -B run_tests.py mcp_checker test_graphics test_convert_graphics test_audit`. При ошибке не переключай рабочие серверы.
+4. После успеха добавь точную тройку в `VERIFIED_CLI` тестовой копии `wikicore/external/modelcodex.py`. Сохрани прежнюю тройку. При смене модели обнови примеры модели в проверках. Запусти остальные `check_codex_*.py` в тестах checker, project и audit. Эти сценарии создают собственные настройки без явного пути. В тестовом процессе передавай путь кандидата в штатный `find_codex` через `dataclasses.replace(settings, executable=путь)` и сверяй путь запускаемого CLI. Проверку `verified_cli` оставь включённой. Используй только локальные имитаторы. Выполни `& $env:AGENT_PYTHON -B run_tests.py mcp_checker test_graphics test_convert_graphics test_audit`. При ошибке не переключай рабочие серверы.
 5. После успешной приёмки добавь проверенную тройку в рабочий список, обнови сведения и замеры в README, замени только путь `providers.codex.executable` и повтори проверку инструкций. Убедись, что при наличии более свежего файла в тестовом каталоге автообновления сервер выбирает закреплённый путь. Перезапусти процессы серверов. Для Claude Desktop полностью выйди из приложения и открой его снова.
 
 **Возврат к прежней сборке**

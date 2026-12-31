@@ -2,7 +2,7 @@
 
 Модель не вызывается: `codex exec` направлен на имитатор Responses API на 127.0.0.1,
 вход ChatGPT не используется (временный CODEX_HOME с пустым auth.json). Пачка идёт через
-адаптер графики (graphicsrequest.request_batch → graphicsprovider.request_batch_codex).
+адаптер графики (graphicsrequest.request_batch → graphicsrequest.request_batch_codex).
 Проверяется:
   - что изображения из ключей -i дошли до поставщика, в каком виде (тип, размер, байты,
     detail) и в каком порядке относительно текста;

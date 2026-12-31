@@ -10,7 +10,7 @@ from wikicore.base.errors import OpError
 from wikicore.base.fsutil import atomic_replace, canonical_json, sha256_bytes, sha256_file
 
 REVISION = 1
-# Worker-скрипты конвертации лежат в mcp_project и импортируют wikicore из tools.
+# Дочерние программы лежат рядом с этим модулем и импортируют wikicore из tools.
 WORKERS_DIR = Path(__file__).resolve().parent
 TOOLS_DIR = WORKERS_DIR.parents[2]
 MODES = ("auto", "all", "off")

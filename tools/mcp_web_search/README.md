@@ -5,9 +5,9 @@
 ## Назначение сервера
 
 Операции объявлены в `web_search_server.py`. Реализация находится в ядре.
-[web_search.py](../wikicore/web_search.py) вызывает поиск,
-[web_record_store.py](../wikicore/web_record_store.py) разбирает ответ и ведёт журнал,
-[web_page.py](../wikicore/web_page.py) загружает, сохраняет и проверяет страницы.
+[web_search.py](../wikicore/areas/web/web_search.py) вызывает поиск,
+[web_record_store.py](../wikicore/areas/web/web_record_store.py) разбирает ответ и ведёт журнал,
+[web_page.py](../wikicore/areas/web/web_page.py) загружает, сохраняет и проверяет страницы.
 [Как добавить операцию](../README.md#как-добавить-операцию).
 
 Поисковый запрос отправляется внешней модели. Сервер сохраняет ответ и источники до выдачи текста. Отдельная операция загружает страницу по ссылке из сохранённой записи. Чтение записей, страниц и проверка выдержек работают без сети.
@@ -80,7 +80,7 @@ MCP stdio, внутреннее имя `product-agent-web-search`. [Команд
 
 Предел записи — 5 000 000 байт. При сохранении записи или страницы и при публикации
 результата серверы ждут до 60 секунд блокировку `_ledger.jsonl.product-agent.lock`
-рядом с личным журналом. Под блокировкой [fsutil.py](../wikicore/fsutil.py) создаёт
+рядом с личным журналом. Под блокировкой [fsutil.py](../wikicore/base/fsutil.py) создаёт
 каждый файл целиком без замены существующего и дописывает строку журнала с `fsync`.
 При ошибке хранилище удаляет только файлы, созданные этим вызовом. При аварийной остановке
 или сбое удаления могут остаться файлы без строки журнала. Их находит `web_record_check()`.
@@ -120,7 +120,7 @@ Raw и wiki этот сервер не меняет, ingest не начинае�
 - Ошибки Firecrawl: `page_unavailable` с `reason_code` `firecrawl_limit` (HTTP 402/429), `firecrawl_timeout`, `firecrawl_error`, `http_error`/`blocked` (по `metadata.statusCode` сайта), `no_text`, `too_large`; `data.direct_reason_code = no_text`; в журнале `page_failed` с `via: firecrawl`; предупреждение, что кредит мог списаться. Ключ не попадает в ответы, метаданные и журнал.
 - `web_page_read(..., view="text"|"markdown")`; `markdown` — только у страниц через Firecrawl. `web_record_read`/`web_page_read`/`web_page_excerpt_check` показывают `via`.
 - Адрес и имя переменной заданы константами `FIRECRAWL_URL` и `FIRECRAWL_KEY_ENV`
-  в `wikicore/web_page.py`. Для резервной загрузки передайте переменную процессу
+  в `wikicore/areas/web/web_page.py`. Для резервной загрузки передайте переменную процессу
   web_search в настройках клиента.
 
 ## Тесты

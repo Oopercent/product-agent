@@ -1,6 +1,6 @@
 """Вызов модели: протокол провайдера из servers.yaml выбирает поставщика.
 
-openai_chat_completions — HTTP (RouterAI и совместимые шлюзы), этот модуль;
+openai_chat_completions — HTTP (RouterAI и совместимые шлюзы), модуль modelapi;
 codex_cli — одноразовый `codex exec` под подпиской ChatGPT, модуль modelcodex.
 
 Исходы отправки (журнал проверок), общие для обоих поставщиков:

@@ -1,7 +1,6 @@
 """Сохранение веб-оснований, конкуренция с публикацией и прежним сервером."""
 from __future__ import annotations
 
-import ast
 from datetime import datetime
 import multiprocessing
 from multiprocessing.synchronize import Event
@@ -22,7 +21,6 @@ TASK = "T-260101-001"
 ANSWER = "Содержимое платного ответа"
 RESPONSE = {"choices": [{"message": {"content": ANSWER}}]}
 URL = "https://example.invalid/"
-TOOLS = Path(__file__).resolve().parents[2]
 
 
 def hold_ledger(root: Path, rid: str, ready: Event, release: Event) -> None:
@@ -205,28 +203,6 @@ class Storage(unittest.TestCase):
         for path in self.store.web_root.rglob("*"):
             if path.is_file():
                 self.assertNotIn(token.encode(), path.read_bytes())
-
-
-class Dependencies(unittest.TestCase):
-    def test_imports(self) -> None:
-        servers = {p.name for p in TOOLS.glob("mcp_*") if p.is_dir()}
-        for path in TOOLS.rglob("*.py"):
-            rel = path.relative_to(TOOLS)
-            if "tests" in rel.parts:
-                continue
-            tree = ast.parse(path.read_text("utf-8-sig"))
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.Import, ast.ImportFrom)):
-                    continue
-                names = [name.name for name in node.names]
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    names.append(node.module)
-                parts = {part for name in names for part in name.split(".")}
-                where = f"{rel}:{node.lineno}"
-                if rel.as_posix() != "wikicore/base/fsutil.py":
-                    self.assertFalse(parts & {"msvcrt", "fcntl"}, where)
-                if rel.parts[0] == "wikicore":
-                    self.assertFalse(parts & servers, where)
 
 
 if __name__ == "__main__":

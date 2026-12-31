@@ -1,7 +1,7 @@
 """Журнал проверок workspace/verdicts/journal.jsonl и workspace/verdicts_personal/journal.jsonl.
 
-Только добавление; пишет только код проверок (checkops, secondopinion; lint ingest —
-внутри процесса project тем же кодом). Сервер проекта читает журнал для статуса
+Записи добавляет areas/checks/reviewlog.py, в том числе при lint внутри процесса project.
+Сервер проекта читает журнал для статуса
 ingest и для списка проверок задачи (task_read/task_status). Каждая строка — запись с
 seq/prev/sha256 (цепочка как в log.md), повреждение останавливает запись.
 

@@ -1,4 +1,4 @@
-"""Второе мнение (second_opinion) и вычисляемый список проверок задачи.
+"""Второе мнение (second_opinion).
 
 Второе мнение — совещательный модельный запрос по вопросу владельца, всегда в рамках
 задачи (task_id). Вызывается только по прямому слову владельца на каждый вызов; лимита
@@ -18,8 +18,7 @@ attempt/model_send (вопрос, owner_statement, материалы с вер�
 шаблона, хэш пакета) → attempt/model_outcome → finding … → opinion (итог). Полный
 пакет и полный ответ не хранятся.
 
-task_reviews(root, st, task_id) — список проверок задачи для task_read/task_status
-сервера проекта: только чтение журнала, вне хэшей карточки.
+Список проверок задачи для task_read и task_status собирает checkops.task_reviews.
 """
 from __future__ import annotations
 

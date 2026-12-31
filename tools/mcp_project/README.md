@@ -28,7 +28,7 @@ py -3.13 -B launch.py machine.json project
 - `services.project.calculation` — `timeout_seconds: 300`, `output_limit_bytes: 65536`. Расчёты выполняются интерпретатором сервера.
 - `services.project.conversion` — настройки convert (необязательный раздел).
 - По `services.checker.limits.lint_script_runs_per_ingest` project показывает остаток попыток ingest.
-- Lint при `ingest_finish` и после `review_correction` выполняется внутри процесса project тем же кодом `wikicore/checkops.py`, что и в сервере checker (`wikicore/checkerlink.py`). Этот lint состоит только из скриптов, поэтому `AGENT_CHECK_MODEL` процессу project для него не нужна. `dependency_unavailable` возможен только при невозможности создать локальный checker (например, ошибка правил lint).
+- Lint при `ingest_finish` и после `review_correction` выполняется внутри процесса project тем же кодом `wikicore/areas/checks/checkops.py`, что и в сервере checker (`wikicore/areas/checks/checkerlink.py`). Этот lint состоит только из скриптов, поэтому `AGENT_CHECK_MODEL` процессу project для него не нужна. `dependency_unavailable` возможен только при невозможности создать локальный checker (например, ошибка правил lint).
 - Конфигурация загружается при старте, горячей перезагрузки нет. YAML серверов не допускает неизвестные поля, include, якоря, aliases, merge-ключи и явные теги. `lint.yaml` загружается другим, менее строгим разборщиком.
 
 ### Области данных
@@ -348,7 +348,9 @@ Python для конвертации определяется через `sys.ex
 
 Для установки в Windows распакуйте содержимое папки `pandoc-3.13` из [архива Pandoc 3.13](https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip) в `%LOCALAPPDATA%\Programs\Pandoc` вместе с лицензиями. Добавьте этот каталог в пользовательский `PATH`. В новом окне PowerShell проверьте `(Get-Command pandoc.exe).Source` и `pandoc.exe --version`. Для закрепления конкретной версии задайте полный путь из первой команды в поле `AGENT_PANDOC` файла machine.json. При возобновлении конвертации версия Pandoc должна совпадать с сохранённой в плане книги.
 
-Рабочие процессы `pdf_conversion_worker.py`, `epub_conversion_worker.py` и `graphics_assets_worker.py` импортируют `wikicore` через `PYTHONPATH`, который формирует `worker_env` в `wikicore/conversion.py`.
+Рабочие программы `pdf_conversion_worker.py`, `epub_conversion_worker.py` и
+`graphics_assets_worker.py` лежат в [папке конвертации](../wikicore/areas/conversion/).
+Путь к `wikicore` в `PYTHONPATH` добавляет `worker_env` из `wikicore/areas/conversion/conversion.py`.
 
 ### Поведение convert
 
@@ -364,7 +366,7 @@ PDF-пара: `<имя>.pdf.md`; EPUB-пара: папка `<имя>/` с фай
 
 EPUB worker сохраняет исходные `id` и `a name` как явные HTML-якоря в GFM. Ссылки обрабатываются в AST pandoc, включая raw HTML `href`; XHTML-пути разрешаются относительно исходной главы, имена глав в адресах URL-кодируются. Внешние URL не переписываются; неоднозначные цели не подменяются похожими именами.
 
-`wikicore.epublinks.validate_bundle` проверяет Markdown-ссылки/изображения, HTML `href/src`, существование файлов и fragment-якорей и выход за пределы комплекта; внешние URL — без сети. При ошибках `integrity_checked=false`, и публикация не допускается. Готовая EPUB-пара проверяется и при повторном convert; битая пара не пересоздаётся автоматически. Валидатор не является полным CommonMark-парсером.
+`wikicore.formats.epublinks.validate_bundle` проверяет Markdown-ссылки/изображения, HTML `href/src`, существование файлов и fragment-якорей и выход за пределы комплекта; внешние URL — без сети. При ошибках `integrity_checked=false`, и публикация не допускается. Готовая EPUB-пара проверяется и при повторном convert; битая пара не пересоздаётся автоматически. Валидатор не является полным CommonMark-парсером.
 
 Старые квитанции worker не обновляются молча: план содержит `links_version=2`. Для уже опубликованной пары нельзя удалять кэш/регистрацию или менять оригинал ради перегенерации; ремонтного инструмента текущий контракт не предоставляет.
 
