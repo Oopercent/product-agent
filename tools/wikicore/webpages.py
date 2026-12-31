@@ -1,8 +1,7 @@
 """Загруженные страницы первоисточников (web_page_fetch) как основания и цитаты.
 
-Только чтение хранилища веб-сервера: workspace/web_search/pages и общий _ledger.jsonl.
-Нормализация и поиск выдержки — общая реализация mcp_web_search.web_page (та же, что
-у web_page_excerpt_check), чтобы lint и веб-сервер давали одинаковый ответ.
+Личные и общие записи читаются без создания файлов. Нормализация и поиск выдержки
+в wikicore.web_page общие для lint и web_page_excerpt_check.
 
 Форма цитаты (.claude/skills/ingest/references/wiki-format.md, «Цитирование»):
     (record_id#n, страница P-…, строка N | стр. PDF N, «выдержка»)
@@ -33,8 +32,8 @@ class PageSet:
 
     def _store(self):
         if self._pages is None:
-            from mcp_web_search.web_record_store import RecordStore
-            from mcp_web_search.web_page import PageStore
+            from .web_record_store import RecordStore
+            from .web_page import PageStore
             self._pages = PageStore(RecordStore(self.root, read_only=True, shared_only=self.shared_only))
         return self._pages
 
@@ -48,7 +47,7 @@ class PageSet:
             if meta is not None and not problems:
                 src = meta.get("source_ref") or ""
                 rid = src.split("#")[0]
-                if rid not in pages.store._ledger_entries()[0]:
+                if rid not in pages.store.ledger_entries()[0]:
                     problems = [f"{page_id}: исходная веб-запись {src} не найдена в журнале"]
         except Exception as exc:  # содержимое исключения в журнал проверок не переносим
             meta, text, problems = None, None, [
@@ -63,7 +62,7 @@ def reference_problem(pages: PageSet, ref: str, page_id, page_sha256) -> tuple |
 
     page_sha256 — хэш байтов исходника страницы (.src, поле bytes_sha256).
     """
-    from mcp_web_search.web_record_store import WEB_CITE_RE
+    from .web_record_store import WEB_CITE_RE
     if not isinstance(ref, str) or not WEB_CITE_RE.fullmatch(ref):
         return "invalid_argument", "для страницы ref должен быть record_id#n"
     if not isinstance(page_id, str) or not re.fullmatch(PAGE_ID_PATTERN, page_id):
@@ -115,7 +114,7 @@ def find_page_citations(text: str) -> list[dict]:
 
 def check_page_citations(out, pages: PageSet, where: str, text: str) -> list[dict]:
     """Сверка цитат загруженных страниц; провал — error в out. Возвращает цитаты."""
-    from mcp_web_search.web_page import find_excerpt
+    from .web_page import find_excerpt
     cits = find_page_citations(text)
     for c in cits:
         frag = f"{c['reference']}, страница {c['page_id']}, «{c['excerpt'][:200]}»"

@@ -786,8 +786,8 @@ def cancellation_checker_checks(root):
 
 def make_web_page(root, text: str, *, shared=True):
     """Веб-запись и загруженная страница её источника #1 без сети."""
-    from mcp_web_search.web_record_store import RecordStore, build_sources
-    from mcp_web_search.web_page import PageStore, extract
+    from wikicore.web_record_store import RecordStore, build_sources
+    from wikicore.web_page import PageStore, extract
     store = RecordStore(root, shared_only=shared)
     response = {"choices": [{"message": {"content": "Ответ [1] [2]."}}],
                 "citations": ["https://example.invalid/one", "https://example.invalid/two"]}
@@ -841,8 +841,8 @@ def web_page_checks(root):
 
 
 def web_citation_checks(root):
-    from mcp_web_search.web_record_store import (RecordStore, sha256_of_record, canonical_json,
-                                                build_sources, SCHEMA_VERSION)
+    from wikicore.fsutil import canonical_json, record_sha256
+    from wikicore.web_record_store import RecordStore, build_sources, SCHEMA_VERSION
     from wikicore.lintcheck import run_lint
     make_vault(root)
     store = RecordStore(root, shared_only=True)
@@ -880,14 +880,14 @@ def web_citation_checks(root):
     store.ledger.write_bytes(ledger)
     rec = json.loads(original)
     rec["sources"][0]["n"] = 2
-    rec["sha256"] = sha256_of_record(rec)
+    rec["sha256"] = record_sha256(rec)
     path.write_text(canonical_json(rec), encoding="utf-8")
     store.ledger.write_bytes(ledger.replace(receipt.sha256.encode(), rec["sha256"].encode()))
     lint_reference("bad schema sources", receipt.record_id + "#1", False)
     # Схема 1 и прежний WEB-префикс используют тот же ledger/hash-механизм.
     for rid in ("20250101-120000-a1b2c3", "WEB-old"):
         old = {"record_id": rid, "schema_version": 1, "response": response}
-        old["sha256"] = sha256_of_record(old)
+        old["sha256"] = record_sha256(old)
         p = path.with_name(rid + ".json")
         p.write_text(canonical_json(old), encoding="utf-8")
         entry = {"record_id": rid, "path": p.relative_to(root).as_posix(),

@@ -327,13 +327,13 @@ class ConsultTests(unittest.TestCase):
             self.assertIsNone(MC.acquire_home_lock(self.home))
             r, ctx = self.run_c({"answer": answer()})
         finally:
-            MC.release_home_lock(held)
+            held.close()
         self.assertEqual(r["data"]["status"], "not_sent")
         self.assertIn("занят", " ".join(r["data"]["limitations"]))
         self.assertFalse(self.rec.exists())
         again = MC.acquire_home_lock(self.home)
         self.assertIsNotNone(again)
-        MC.release_home_lock(again)
+        again.close()
 
 
 class ReceiptMatchTests(unittest.TestCase):

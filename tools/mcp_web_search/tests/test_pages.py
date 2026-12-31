@@ -15,9 +15,11 @@ from pathlib import Path
 
 import httpx
 
-from mcp_web_search import web_page as WP  # noqa: E402
-from mcp_web_search import web_record_store as S  # noqa: E402
-from mcp_web_search import web_search_server as W  # noqa: E402
+from wikicore import web_page as WP  # noqa: E402
+from wikicore import web_record_store as S  # noqa: E402
+from wikicore import web_search as W  # noqa: E402
+from wikicore import fsutil  # noqa: E402
+from mcp_web_search import web_search_server  # noqa: E402
 
 FAILS: list[str] = []
 COUNT = 0
@@ -172,7 +174,7 @@ def run(tmp: Path):
           d["kind"] == "html" and d["source_ref"] == f"{rid}#1", str(r)[:600])
     pid = d.get("page_id", "")
     meta, text, pr = WP.PageStore(store).load(pid)
-    check("html stored", not pr and meta["bytes_sha256"] == WP._sha(HTML) and
+    check("html stored", not pr and meta["bytes_sha256"] == fsutil.sha256_bytes(HTML) and
           meta["final_url"] == "https://pub.example/report" and meta["http_status"] == 200,
           str(pr))
     check("html text", "Итоги года" in text and "SCRIPT_TEXT" not in text and
@@ -331,7 +333,7 @@ async def mcp_checks(store, rid, tid):
     from fastmcp import Client
     st = W.WebSettings("https://gw.example/api/v1", "m", "AGENT_TEST_KEY_PAGES",
                        {"max_tokens": 10}, 5, [])
-    srv = W.build_server(store, st, page_client=client(), resolver=resolver)
+    srv = web_search_server.build_server(store, st, page_client=client(), resolver=resolver)
     async with Client(srv) as c:
         tools = {t.name: t for t in await c.list_tools()}
         check("mcp page tools", {"web_page_fetch", "web_page_read",
@@ -415,14 +417,15 @@ def write_page1(pages: WP.PageStore, source_ref: str, url: str) -> str:
             "final_url": url, "redirects": [], "http_status": 200,
             "content_type": "text/html", "kind": "html",
             "fetched_at": "2026-11-01T12:00:00+03:00", "bytes_len": len(body),
-            "bytes_sha256": WP._sha(body), "source_path": pages._rel(day / f"{page_id}.src"),
+            "bytes_sha256": fsutil.sha256_bytes(body),
+            "source_path": pages._rel(day / f"{page_id}.src"),
             "text_path": pages._rel(day / f"{page_id}.txt"),
-            "text_sha256": WP._sha(text.encode("utf-8")), "text_chars": len(text),
+            "text_sha256": fsutil.sha256_bytes(text.encode("utf-8")), "text_chars": len(text),
             "extractor": {"name": "lxml", "version": "x"}, "pdf_page_starts": None}
-    meta["sha256"] = S.sha256_of_record(meta)
+    meta["sha256"] = fsutil.record_sha256(meta)
     (day / f"{page_id}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2,
                                                     sort_keys=True), encoding="utf-8")
-    pages.store._append_ledger({
+    pages.store.append_ledger({
         "status": "page_saved", "page_id": page_id, "path": pages._rel(day / f"{page_id}.json"),
         "sha256": meta["sha256"], "retrieved_at": meta["fetched_at"], "task_id": meta["task_id"],
         "source": source_ref, "url": url})
@@ -502,11 +505,11 @@ def firecrawl_run(root: Path):
           meta["retrieval"]["via"] == "firecrawl" and meta["retrieval"]["third_party"] and
           meta["retrieval"]["js_rendered"] and
           meta["retrieval"]["direct_attempt"]["reason_code"] == "no_text" and
-          meta["retrieval"]["direct_attempt"]["bytes_sha256"] == WP._sha(JS_HTML) and
+          meta["retrieval"]["direct_attempt"]["bytes_sha256"] == fsutil.sha256_bytes(JS_HTML) and
           meta["retrieval"]["scrape_id"] == "s-1" and
-          meta["bytes_sha256"] == WP._sha(FC_RAW.encode("utf-8")) and
+          meta["bytes_sha256"] == fsutil.sha256_bytes(FC_RAW.encode("utf-8")) and
           (root / meta["source_path"]).read_bytes() == FC_RAW.encode("utf-8") and
-          md == FC_MD and meta["markdown_sha256"] == WP._sha(FC_MD.encode("utf-8")) and
+          md == FC_MD and meta["markdown_sha256"] == fsutil.sha256_bytes(FC_MD.encode("utf-8")) and
           "**" not in text, str(pr) + str(meta)[:600])
     check("fc key not stored", FC_KEY not in json.dumps(meta, ensure_ascii=False) and
           FC_KEY not in store.ledger.read_text(encoding="utf-8"))
@@ -597,7 +600,7 @@ async def fc_mcp_checks(store, fpid):
     from fastmcp import Client
     st = W.WebSettings("https://gw.example/api/v1", "m", "AGENT_TEST_KEY_PAGES",
                        {"max_tokens": 10}, 5, [])
-    srv = W.build_server(store, st, page_client=fc_client(), resolver=resolver)
+    srv = web_search_server.build_server(store, st, page_client=fc_client(), resolver=resolver)
     async with Client(srv) as c:
         res = await c.call_tool("web_page_read", {"page_id": fpid, "view": "markdown"},
                                 raise_on_error=False)

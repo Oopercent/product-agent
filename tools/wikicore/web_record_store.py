@@ -1,7 +1,4 @@
-"""web_record_store.py (v0.4.0)
-
-Сохранение ответов веб-поиска как неизменяемых записей.
-Только стандартная библиотека. Python 3.9+.
+"""Неизменяемые ответы веб-поиска, разбор источников и общий журнал страниц и записей.
 
 Файлы:
   <root>/workspace/web_search_personal/YYYY-MM-DD/<record_id>.json   запись (неизменяемая)
@@ -29,20 +26,19 @@ annotations без номера модели) и rejected_citations. Запис�
 """
 from __future__ import annotations
 
-import argparse
-import hashlib
 import json
-import os
 import re
 import secrets
-import sys
-import tempfile
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit, urlunsplit
+
+from . import fsutil
+from .errors import OpError
+from .legacy import NAMES
 
 SCHEMA_VERSION = 3
 SUPPORTED_SCHEMAS = (1, 2, 3)
@@ -60,7 +56,6 @@ DEFAULT_WEB_DIR = SHARED + "_personal"
 LEDGER_NAME = "_ledger.jsonl"
 UNDETERMINED = "не определён"
 MAX_MATERIAL_LEN = 80
-from wikicore.legacy import NAMES
 SOURCES_BLOCK_RE = re.compile(r"```(?:" + "|".join(NAMES) + r")-sources[ \t]*\r?\n(.*?)\r?\n```", re.S)
 RECORD_ID_FULL_RE = re.compile(r"^(?:\d{8}-\d{6}-[0-9a-f]{6}|WEB-[0-9A-Za-z_-]+)$")
 WEB_CITE_RE = re.compile(r"\b(\d{8}-\d{6}-[0-9a-f]{6}|WEB-[0-9A-Za-z_-]+)#(\d+)\b")
@@ -69,7 +64,6 @@ MAX_RECORD_BYTES = 5_000_000
 ALLOWED_PARAMS = {"search_recency_filter", "search_domain_filter", "web_search_options"}
 SEARCH_TYPES = ("pro", "fast", "auto")
 MAX_DOMAINS = 10
-RECORD_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{6}\b")
 DOMAIN_RE = re.compile(r"^-?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")
 
 # Шаблоны, которые нельзя отправлять во внешний поиск. Возможны ложные срабатывания.
@@ -82,43 +76,22 @@ BLOCK_PATTERNS = {
 }
 
 
-class StoreError(RuntimeError):
-    pass
+def ledger_lock(ledger: Path) -> AbstractContextManager[None]:
+    """Прежнее имя файла нужно для совместимости с работающими сеансами."""
+    return fsutil.file_lock(ledger.with_name(ledger.name + ".product-agent.lock"))
 
 
-def canonical_json(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-
-
-def sha256_of_record(record: dict) -> str:
-    body = {k: v for k, v in record.items() if k != "sha256"}
-    return hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
-
-
-@contextmanager
-def _file_lock(path: Path):
-    lock_path = path.with_name(path.name + ".product-agent.lock")
-    fh = open(lock_path, "a+b")
-    try:
-        if os.name == "nt":
-            import msvcrt
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                import msvcrt
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(fh, fcntl.LOCK_UN)
-    finally:
-        fh.close()
+def mask_keys(value: Any, *keys: str | None) -> Any:
+    """Провайдер может вернуть ключ даже внутри успешного ответа."""
+    if isinstance(value, str):
+        for key in keys:
+            if key:
+                value = value.replace(key, "***")
+    elif isinstance(value, dict):
+        return {mask_keys(k, *keys): mask_keys(v, *keys) for k, v in value.items()}
+    elif isinstance(value, list):
+        return [mask_keys(item, *keys) for item in value]
+    return value
 
 
 def check_query(query: str, block_patterns: Optional[dict] = None) -> str:
@@ -481,37 +454,30 @@ class RecordStore:
     def __init__(self, vault_root: Path, web_dir: str = DEFAULT_WEB_DIR, *, read_only=False, shared_only=False):
         self.vault_root = Path(vault_root).resolve()
         if not self.vault_root.is_dir():
-            raise StoreError(f"VAULT_ROOT не каталог: {self.vault_root}")
+            raise OpError("operation_incomplete", f"VAULT_ROOT не каталог: {self.vault_root}")
         if shared_only:
             web_dir = SHARED
         self.web_root = (self.vault_root / web_dir).resolve()
         if self.vault_root not in self.web_root.parents:
-            raise StoreError("WEB_DIR должен находиться внутри VAULT_ROOT.")
+            raise OpError("operation_incomplete",
+                          "WEB_DIR должен находиться внутри VAULT_ROOT.")
         self.ledger = self.web_root / LEDGER_NAME
         self.roots = [self.web_root]
         if web_dir == DEFAULT_WEB_DIR:
             self.roots.append(self.vault_root / SHARED)
         if any(not p.resolve().is_relative_to(self.vault_root) for p in self.roots):
-            raise StoreError("Папка веб-записей вне базы")
+            raise OpError("operation_incomplete", "Папка веб-записей вне базы")
         if not read_only:
             self.web_root.mkdir(parents=True, exist_ok=True)
             self._check_writable()
 
-    @classmethod
-    def from_env(cls) -> "RecordStore":
-        root = os.environ.get("VAULT_ROOT")
-        if not root:
-            raise StoreError("Не задана переменная окружения VAULT_ROOT.")
-        return cls(Path(root), os.environ.get("WEB_DIR", DEFAULT_WEB_DIR))
-
     def _check_writable(self) -> None:
         try:
-            with tempfile.NamedTemporaryFile(dir=self.web_root, prefix=".tmp-probe-", delete=True):
-                pass
+            fsutil.check_writable(self.web_root)
         except OSError as exc:
-            raise StoreError(f"Каталог записи недоступен: {exc}") from exc
+            raise OpError("operation_incomplete", f"Каталог записи недоступен: {exc}") from exc
 
-    def _rel(self, path: Path) -> str:
+    def relative_path(self, path: Path) -> str:
         return path.relative_to(self.vault_root).as_posix()
 
     def _record_files(self):
@@ -527,13 +493,21 @@ class RecordStore:
             if path.exists():
                 yield from path.read_text(encoding="utf-8").splitlines()
 
-    def _append_ledger(self, entry: dict) -> None:
-        line = canonical_json(entry) + "\n"
-        with _file_lock(self.ledger):
-            with open(self.ledger, "a", encoding="utf-8", newline="\n") as fh:
-                fh.write(line)
-                fh.flush()
-                os.fsync(fh.fileno())
+    def append_ledger(self, entry: dict, files: Iterable[tuple[Path, bytes]] = ()) -> None:
+        """Под одной блокировкой с публикацией создаём файлы до добавления строки."""
+        line = fsutil.canonical_json(entry) + "\n"
+        with ledger_lock(self.ledger):
+            written = []
+            try:
+                for path, data in files:
+                    fsutil.atomic_create(path, data)
+                    written.append(path)
+                fsutil.append_line(self.ledger, line)
+            except BaseException:
+                for path in written:
+                    with suppress(OSError):
+                        path.unlink()
+                raise
 
     def save(self, request: dict, response: dict, *, task_id: Optional[str] = None,
              sources: Optional[list] = None, notes: Optional[list] = None,
@@ -557,50 +531,35 @@ class RecordStore:
             "unlinked_urls": a["unlinked_urls"],
             "rejected_citations": a["rejected_citations"],
         }
-        record["sha256"] = sha256_of_record(record)
+        record["sha256"] = fsutil.record_sha256(record)
         payload = json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
         if len(payload) > MAX_RECORD_BYTES:
-            raise StoreError("Запись превышает допустимый размер.")
+            raise OpError("operation_incomplete", "Запись превышает допустимый размер.")
 
-        day_dir = (self.web_root / f"{now:%Y-%m-%d}")
-        day_dir.mkdir(parents=True, exist_ok=True)
-        target = (day_dir / f"{record_id}.json").resolve()
-        if self.web_root not in target.parents:
-            raise StoreError("Путь вне каталога записи.")
+        target = self.web_root / f"{now:%Y-%m-%d}" / f"{record_id}.json"
+        if self.web_root not in target.resolve().parents:
+            raise OpError("operation_incomplete", "Путь вне каталога записи.")
 
-        tmp_name = None
         try:
-            fd, tmp_name = tempfile.mkstemp(dir=day_dir, prefix=".tmp-", suffix=".json")
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(payload)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp_name, target)
-            tmp_name = None
-            self._append_ledger({
+            self.append_ledger({
                 "record_id": record_id,
-                "path": self._rel(target),
+                "path": self.relative_path(target),
                 "sha256": record["sha256"],
                 "retrieved_at": record["retrieved_at"],
                 "task_id": task_id,
                 "query": request.get("query"),
                 "status": "ok",
-            })
-        except Exception as exc:
-            if tmp_name and os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            if target.exists():
-                try:
-                    target.unlink()
-                except OSError:
-                    pass
-            raise StoreError(f"Не удалось сохранить запись: {exc}") from exc
+            }, [(target, payload)])
+        except (OpError, OSError) as exc:
+            code = exc.code if isinstance(exc, OpError) else "operation_incomplete"
+            raise OpError(code, f"Не удалось сохранить запись: {exc}") from exc
 
-        return Receipt(True, record_id, self._rel(target), record["sha256"], record["retrieved_at"])
+        return Receipt(True, record_id, self.relative_path(target), record["sha256"],
+                       record["retrieved_at"])
 
     def log_failure(self, request: dict, error: str, task_id: Optional[str] = None) -> None:
         try:
-            self._append_ledger({
+            self.append_ledger({
                 "record_id": None,
                 "path": None,
                 "sha256": None,
@@ -613,7 +572,7 @@ class RecordStore:
         except Exception:
             pass
 
-    def _ledger_entries(self) -> tuple:
+    def ledger_entries(self) -> tuple:
         """(записи 'ok' по record_id, проблемы разбора журнала)."""
         known: dict = {}
         problems: list = []
@@ -654,7 +613,7 @@ class RecordStore:
             return None, [f"{rid}: файл не JSON"]
         if not isinstance(record, dict):
             return None, [f"{rid}: запись должна быть JSON-объектом"]
-        actual = sha256_of_record(record)
+        actual = fsutil.record_sha256(record)
         if actual != entry.get("sha256") or record.get("sha256") != entry.get("sha256"):
             problems.append(f"{rid}: хэш не совпадает")
         if record.get("record_id") != rid:
@@ -706,14 +665,15 @@ class RecordStore:
 
     def read(self, record_id: str, citation_number: Optional[int] = None) -> dict:
         if not isinstance(record_id, str) or not RECORD_ID_FULL_RE.match(record_id):
-            raise LookupError("record_id: ожидалось ГГГГММДД-ЧЧММСС-xxxxxx")
-        known, _ = self._ledger_entries()
+            raise OpError("invalid_argument", "record_id: ожидалось ГГГГММДД-ЧЧММСС-xxxxxx")
+        known, _ = self.ledger_entries()
         entry = known.get(record_id)
         if entry is None:
-            raise LookupError(f"запись {record_id} не найдена в журнале как сохранённая")
+            raise OpError("not_found",
+                          f"запись {record_id} не найдена в журнале как сохранённая")
         record, problems = self._load_checked(record_id, entry)
         if record is None:
-            raise StoreError("; ".join(problems))
+            raise OpError("operation_incomplete", "; ".join(problems))
         sources = record.get("sources")
         if sources is None:  # схема 1: тип материала не сохранялся
             sources = [dict(c, material_type=UNDETERMINED, material_type_origin="schema_v1")
@@ -740,15 +700,15 @@ class RecordStore:
         else:
             hit = [s for s in sources if s.get("n") == citation_number]
             if not hit:
-                raise LookupError(f"в записи {record_id} нет источника #{citation_number}; "
-                                  f"доступно 1..{len(sources)}")
+                raise OpError("not_found", f"в записи {record_id} нет источника "
+                              f"#{citation_number}; доступно 1..{len(sources)}")
             out["citation"] = hit[0]
             out["reference"] = f"{record_id}#{citation_number}"
         return out
 
     def check(self, record_ids: Optional[list] = None) -> dict:
         """Сверка без модели: журнал, файлы, хэши, источники; без record_ids — всё хранилище."""
-        known, problems = self._ledger_entries()
+        known, problems = self.ledger_entries()
         rows = []
         targets = list(known) if record_ids is None else list(record_ids)
         for rid in targets:
@@ -774,30 +734,15 @@ class RecordStore:
         if record_ids is None:
             for f in self._record_files():
                 if not f.name.startswith(".") and f.stem not in known:
-                    orphans.append(self._rel(f))
+                    orphans.append(self.relative_path(f))
         return {"checked": len(rows), "records": rows, "ledger_problems": problems,
                 "orphan_files": sorted(orphans),
                 "records_with_warnings": sum(1 for r in rows if r.get("warnings")),
                 "all_ok": not problems and not orphans and all(r["state"] == "ok" for r in rows)}
 
-    def verify(self) -> dict:
-        """Сверка журнала с файлами: хэши, отсутствующие файлы, осиротевшие записи."""
-        problems: list = []
-        known: dict = {}
-        known, problems = self._ledger_entries()
-        for rid, entry in known.items():
-            _, issues = self._load_checked(rid, entry)
-            problems.extend(issues)
-        for f in self._record_files():
-            if f.name.startswith("."):
-                continue
-            if f.stem not in known:
-                problems.append(f"{f.stem}: файл есть, в журнале нет")
-        return {"records_ok": len(known), "problems": problems}
-
     def check_citation_references(self, text: str) -> list[dict]:
         """Ссылки, схема, номера, хэши и ledger; не сверка текста исходной веб-страницы."""
-        known, ledger_problems = self._ledger_entries()
+        known, ledger_problems = self.ledger_entries()
         rows, cache = [], {}
         for m in WEB_CITE_RE.finditer(text):
             rid, number = m.group(1), int(m.group(2))
@@ -815,11 +760,6 @@ class RecordStore:
             rows.append({"reference": m.group(0), "line": text.count("\n", 0, m.start()) + 1,
                          "integrity_ok": not problems, "problems": problems})
         return rows
-
-    def check_citations(self, text: str) -> list:
-        """Несверенные ссылки (совместимый краткий список для CLI)."""
-        return sorted({r["reference"] for r in self.check_citation_references(text)
-                       if not r["integrity_ok"]})
 
 
 def receipt_text(receipt: Receipt, response: dict, sources: Optional[list] = None,
@@ -853,23 +793,3 @@ def receipt_text(receipt: Receipt, response: dict, sources: Optional[list] = Non
         lines.append(f"  {c['n']} = " + " | ".join(p for p in parts if p)
                      + (f" | тип: {mt}" if mt else ""))
     return "\n".join(head + (lines or ["  (нет)"]))
-
-
-def _cli(argv: Optional[Iterable] = None) -> int:
-    parser = argparse.ArgumentParser(description="Проверка журнала веб-записей")
-    parser.add_argument("--vault", required=True)
-    parser.add_argument("--web-dir", default=DEFAULT_WEB_DIR)
-    parser.add_argument("--artifact", help="Файл артефакта для проверки идентификаторов записей")
-    args = parser.parse_args(argv)
-    store = RecordStore(Path(args.vault), args.web_dir)
-    result = store.verify()
-    if args.artifact:
-        text = Path(args.artifact).read_text(encoding="utf-8")
-        for rid in store.check_citations(text):
-            result["problems"].append(f"артефакт ссылается на неизвестную запись {rid}")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 1 if result["problems"] else 0
-
-
-if __name__ == "__main__":
-    sys.exit(_cli())

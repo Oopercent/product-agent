@@ -9,6 +9,7 @@ ERROR_CODES = frozenset({
     "unsupported_format", "extraction_incomplete", "limit_exceeded",
     "dependency_unavailable", "operation_incomplete", "outcome_unknown",
     "invalid_path", "no_match", "ambiguous_match", "too_large", "invalid_content",
+    "integrity_failed", "page_unavailable",
 })
 
 OUTCOMES = frozenset({"completed", "partial", "not_applied", "unknown"})

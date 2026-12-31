@@ -63,11 +63,22 @@ def _fsync_dir(path: Path) -> None:
 
 def _write_tmp(directory: Path, data: bytes) -> Path:
     tmp = directory / f"{TMP_PREFIX}{secrets.token_hex(6)}"
-    with open(tmp, "xb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
+    stream = open(tmp, "xb")
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
     return tmp
+
+
+def check_writable(directory: Path) -> None:
+    """Проверить создание и удаление файла в каталоге."""
+    _write_tmp(directory, b"").unlink()
 
 
 def atomic_replace(target: Path, data: bytes) -> str:
@@ -93,7 +104,14 @@ def atomic_create(target: Path, data: bytes) -> str:
             os.rename(tmp, target)  # MoveFileEx без REPLACE_EXISTING: отказ при наличии цели
         else:
             os.link(tmp, target)
-            tmp.unlink()
+            try:
+                tmp.unlink()
+                _fsync_dir(target.parent)
+            except BaseException:
+                # Вызывающий ещё не знает, что файл появился.
+                with contextlib.suppress(OSError):
+                    target.unlink()
+                raise
     except FileExistsError:
         with contextlib.suppress(OSError):
             tmp.unlink()
@@ -102,7 +120,6 @@ def atomic_create(target: Path, data: bytes) -> str:
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise
-    _fsync_dir(target.parent)
     return sha256_bytes(data)
 
 
@@ -160,7 +177,7 @@ def file_lock(lock_file: Path, timeout: float = 60.0):
                         msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
                         break
                     except OSError:
-                        if time.monotonic() > deadline:
+                        if time.monotonic() >= deadline:
                             raise OpError("dependency_unavailable",
                                           "межпроцессная блокировка занята", lock_file.name)
                         time.sleep(0.05)
@@ -177,7 +194,7 @@ def file_lock(lock_file: Path, timeout: float = 60.0):
                         fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                         break
                     except OSError:
-                        if time.monotonic() > deadline:
+                        if time.monotonic() >= deadline:
                             raise OpError("dependency_unavailable",
                                           "межпроцессная блокировка занята", lock_file.name)
                         time.sleep(0.05)

@@ -130,8 +130,7 @@ def _file_text(p: Path) -> tuple[str | None, list[str], bool]:
 
 
 def _web_record(root: Path, ref: str):
-    from mcp_web_search.web_record_store import (RECORD_ID_FULL_RE, WEB_CITE_RE, RecordStore,
-                                                StoreError)
+    from .web_record_store import RECORD_ID_FULL_RE, WEB_CITE_RE, RecordStore
     m = WEB_CITE_RE.fullmatch(ref)
     rid = m.group(1) if m else ref
     number = int(m.group(2)) if m else None
@@ -141,12 +140,13 @@ def _web_record(root: Path, ref: str):
         store = RecordStore(root, read_only=True)
         check = store.check([rid])
         if check["ledger_problems"] or check["records"][0]["state"] != "ok":
-            raise StoreError("целостность веб-записи или журнала не подтверждена")
+            raise OpError("integrity_failed",
+                          "целостность веб-записи или журнала не подтверждена")
         record = store.read(rid)
         if not record["integrity_ok"]:
-            raise StoreError("целостность веб-записи не подтверждена")
+            raise OpError("integrity_failed", "целостность веб-записи не подтверждена")
     except (OSError, ValueError, LookupError, TypeError, AttributeError, KeyError,
-            IndexError, StoreError) as exc:
+            IndexError, OpError) as exc:
         raise OpError("operation_incomplete", "веб-запись не подтверждена; отправка "
                       f"заблокирована ({type(exc).__name__})", ref) from None
     if not isinstance(record.get("answer"), str) or not record["answer"].strip():

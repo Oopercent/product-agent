@@ -222,8 +222,7 @@ def check_web_citations(out: LintOutput, root: Path, where: str, text: str,
     Ссылка, входящая в цитату страницы, получает сверку выдержки по сохранённому тексту
     страницы; остальные — только сверку записи (дословность не проверяется).
     """
-    # Общая реализация веб-сервера; checker не создаёт каталог/пробный файл хранилища.
-    from mcp_web_search.web_record_store import RecordStore, WEB_CITE_RE
+    from .web_record_store import RecordStore, WEB_CITE_RE
     from .webpages import PageSet, check_page_citations
     if where.startswith("wiki/"):
         from .split import ID

@@ -1500,7 +1500,7 @@ def _check_web_page_ref(ctx, r: dict, i: int, pages) -> None:
         raise OpError("invalid_argument", f"{what}: для страницы нужен record_sha256 записи "
                       "(web_record_read)")
     try:
-        from mcp_web_search.web_record_store import RecordStore
+        from .web_record_store import RecordStore
         rec = RecordStore(ctx.vault.root, read_only=True).read(r["ref"].split("#")[0])
     except Exception as exc:
         raise OpError("invalid_content", f"{what}: веб-запись недоступна "

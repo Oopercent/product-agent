@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from mcp_web_search.web_record_store import RecordStore
+from wikicore.web_record_store import RecordStore
 from wikicore import journal, split
 from wikicore.checkops import _new_review_id
 from wikicore.lintcheck import LintOutput, check_web_citations

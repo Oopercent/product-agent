@@ -6,7 +6,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from mcp_web_search.web_record_store import _file_lock, SHARED, DEFAULT_WEB_DIR, LEDGER_NAME
+from .web_record_store import ledger_lock, SHARED, DEFAULT_WEB_DIR, LEDGER_NAME
 from .fsutil import atomic_replace, canonical_json, record_sha256
 from .journal import PERSONAL, TEAM, parse_single
 from .taskmodel import Card
@@ -139,8 +139,7 @@ def promote(root, ids):
     root = root.resolve()
     shared = root / SHARED / LEDGER_NAME
     private = root / DEFAULT_WEB_DIR / LEDGER_NAME
-    private.parent.mkdir(parents=True, exist_ok=True)
-    with _file_lock(private):
+    with ledger_lock(private):
         team, personal = rows(shared), rows(private)
         ids = resolve_ids(team + personal, ids)
         missing = ids - {e["record_id"] for e in team + personal if e["status"] == "ok"}

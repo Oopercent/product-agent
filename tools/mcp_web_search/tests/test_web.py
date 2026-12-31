@@ -17,8 +17,11 @@ HERE = Path(__file__).resolve().parent
 
 import httpx  # noqa: E402
 
-from mcp_web_search import web_record_store as S  # noqa: E402
-from mcp_web_search import web_search_server as W  # noqa: E402
+from wikicore import web_record_store as S  # noqa: E402
+from wikicore import web_search as W  # noqa: E402
+from wikicore.errors import OpError  # noqa: E402
+from wikicore import fsutil  # noqa: E402
+from mcp_web_search.web_search_server import build_server, TOOL_DOC  # noqa: E402
 
 FAILS: list[str] = []
 COUNT = 0
@@ -138,7 +141,7 @@ def run(tmp: Path):
     check("record task and sources", rec["task_id"] == tid and rec["schema_version"] == 3
           and rec["sources"] == srcs and rec["citation_link"] == S.LINK_NATIVE
           and rec["truncated"] is False)
-    check("record sha", S.sha256_of_record(rec) == rec["sha256"] == d["sha256"])
+    check("record sha", fsutil.record_sha256(rec) == rec["sha256"] == d["sha256"])
     body = p.calls[0]["json"]
     check("request body", body["model"] == "vendor/search-model" and body["max_tokens"] == 4000
           and "product-agent-sources" in body["messages"][0]["content"]
@@ -187,7 +190,7 @@ def run(tmp: Path):
     rr5 = W.record_read(store, r["data"]["record_id"])
     check("read shows filters", rr5["data"]["filters"] ==
           {"web_search_options": {"search_type": "pro"}}, str(rr5["data"].get("filters")))
-    check("tool doc search_type", "search_type" in W.TOOL_DOC and "usage" in W.TOOL_DOC)
+    check("tool doc search_type", "search_type" in TOOL_DOC and "usage" in TOOL_DOC)
 
     # usage: токены и стоимость в ответе поиска и при чтении
     ub = api_body()
@@ -257,7 +260,7 @@ def run(tmp: Path):
     orig = store.save
 
     def broken(*a, **k):
-        raise S.StoreError("Каталог записи недоступен")
+        raise OpError("operation_incomplete", "Каталог записи недоступен")
     store.save = broken
     r = W.search_and_record(tid, "Сбой записи", None, store=store, settings=st, post=Poster())
     check("store failure no answer", r["error"]["code"] == "operation_incomplete" and
@@ -309,13 +312,13 @@ def run(tmp: Path):
     old = {"schema_version": 1, "server_version": "0.2.0", "record_id": old_id,
            "retrieved_at": "2025-01-01T12:00:00+03:00", "request": {"query": "старый"},
            "response": api_body("Старый ответ [1].")}
-    old["sha256"] = S.sha256_of_record(old)
+    old["sha256"] = fsutil.record_sha256(old)
     od = root / "workspace/web_search_personal/2025-01-01"
     od.mkdir(parents=True)
     (od / f"{old_id}.json").write_bytes(json.dumps(old, ensure_ascii=False).encode())
     with open(root / "workspace/web_search_personal/_ledger.jsonl", "a", encoding="utf-8",
               newline="\n") as fh:
-        fh.write(S.canonical_json({"record_id": old_id, "path":
+        fh.write(fsutil.canonical_json({"record_id": old_id, "path":
                                    f"workspace/web_search_personal/2025-01-01/{old_id}.json",
                                    "sha256": old["sha256"], "status": "ok",
                                    "query": "старый"}) + "\n")
@@ -365,13 +368,13 @@ def block(entries):
 
 
 def write_record(root, store, rec):
-    rec["sha256"] = S.sha256_of_record(rec)
+    rec["sha256"] = fsutil.record_sha256(rec)
     day = root / "workspace/web_search_personal/2025-02-02"
     day.mkdir(parents=True, exist_ok=True)
     rel = f"workspace/web_search_personal/2025-02-02/{rec['record_id']}.json"
     (root / rel).write_bytes(json.dumps(rec, ensure_ascii=False).encode())
     with open(store.ledger, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(S.canonical_json({"record_id": rec["record_id"], "path": rel,
+        fh.write(fsutil.canonical_json({"record_id": rec["record_id"], "path": rel,
                                    "sha256": rec["sha256"], "status": "ok"}) + "\n")
 
 
@@ -493,7 +496,7 @@ def linkage_checks(root, store, st, tid):
 async def mcp_checks(store, st):
     from fastmcp import Client
     post = Poster()
-    srv = W.build_server(store, st, post=post)
+    srv = build_server(store, st, post=post)
     async with Client(srv) as c:
         tools = {t.name: t for t in await c.list_tools()}
         check("mcp tools", set(tools) == {"web_search_run", "web_record_read",

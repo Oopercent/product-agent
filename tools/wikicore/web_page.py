@@ -1,4 +1,4 @@
-"""web_page.py (v0.6.0) — загрузка страниц первоисточников и проверка выдержки.
+"""Загрузка страниц первоисточников и проверка выдержки.
 
 Сначала прямая HTTP-загрузка сервером. Если HTML-страница без браузера не даёт текста
 (no_text, вероятно JavaScript), сервер повторяет загрузку через Firecrawl scrape API
@@ -46,16 +46,15 @@ import os
 import re
 import secrets
 import socket
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import urljoin, urlsplit
 
-from mcp_web_search.web_record_store import (
-    RECORD_ID_FULL_RE, RecordStore, StoreError, canonical_json, sha256_of_record,
-)
+from .errors import OpError, Result
+from .fsutil import record_sha256, sha256_bytes
+from .web_record_store import RECORD_ID_FULL_RE, RecordStore, mask_keys
 
 PAGE_VERSION = "0.6.0"
 PAGE_SCHEMA = "page-2"
@@ -434,7 +433,7 @@ def firecrawl_scrape(url: str, key: str, *, client=None,
     url = check_url(url, resolver)
 
     def fail(code, msg, **extra):
-        return PageUnavailable(code, msg.replace(key, "***"), **extra)
+        return PageUnavailable(code, mask_keys(msg, key), **extra)
 
     own = client is None
     if own:
@@ -461,7 +460,7 @@ def firecrawl_scrape(url: str, key: str, *, client=None,
             try:
                 err = r.json().get("error")
                 if isinstance(err, str):
-                    detail = ": " + " ".join(err.split())[:200]
+                    detail = ": " + " ".join(mask_keys(err, key).split())[:200]
             except (ValueError, AttributeError):
                 pass
             code = {402: "firecrawl_limit", 429: "firecrawl_limit",
@@ -474,7 +473,7 @@ def firecrawl_scrape(url: str, key: str, *, client=None,
             raise fail("too_large", f"Firecrawl: ответ больше {FIRECRAWL_MAX_RESPONSE} байт",
                        sent=True)
         try:
-            j = r.json()
+            j = mask_keys(r.json(), key)
         except ValueError:
             raise fail("firecrawl_error", "Firecrawl: тело ответа не JSON", sent=True) from None
         data = j.get("data") if isinstance(j, dict) else None
@@ -632,14 +631,13 @@ class PageStore:
         self.root = store.web_root / PAGES_DIR
 
     def _rel(self, path: Path) -> str:
-        return self.store._rel(path)
+        return self.store.relative_path(path)
 
     def save(self, *, task_id: str, source_ref: str, source_url: str, fetched: dict,
              extracted: dict, retrieval: Optional[dict] = None) -> dict:
         now = datetime.now().astimezone()
         page_id = f"P-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
         day = self.root / f"{now:%Y-%m-%d}"
-        day.mkdir(parents=True, exist_ok=True)
         src = day / f"{page_id}.src"
         txt = day / f"{page_id}.txt"
         mdp = day / f"{page_id}.md"
@@ -654,39 +652,31 @@ class PageStore:
             "final_url": fetched["final_url"], "redirects": fetched["redirects"],
             "http_status": fetched["http_status"], "content_type": fetched["content_type"],
             "kind": fetched["kind"], "fetched_at": now.isoformat(timespec="seconds"),
-            "bytes_len": len(body), "bytes_sha256": _sha(body),
+            "bytes_len": len(body), "bytes_sha256": sha256_bytes(body),
             "source_path": self._rel(src), "text_path": self._rel(txt),
-            "text_sha256": _sha(text_bytes), "text_chars": len(extracted["text"]),
+            "text_sha256": sha256_bytes(text_bytes), "text_chars": len(extracted["text"]),
             "extractor": extracted["extractor"],
             "pdf_page_starts": extracted.get("pdf_page_starts"),
             "retrieval": retrieval or {"via": "direct", "third_party": False,
                                        "js_rendered": False},
             "markdown_path": self._rel(mdp) if md_bytes is not None else None,
-            "markdown_sha256": _sha(md_bytes) if md_bytes is not None else None,
+            "markdown_sha256": sha256_bytes(md_bytes) if md_bytes is not None else None,
             "markdown_chars": len(md) if md is not None else None,
         }
-        meta["sha256"] = sha256_of_record(meta)
+        meta["sha256"] = record_sha256(meta)
         files = [(src, body), (txt, text_bytes)]
         if md_bytes is not None:
             files.append((mdp, md_bytes))
         files.append((meta_path, json.dumps(meta, ensure_ascii=False, indent=2,
                                             sort_keys=True).encode("utf-8")))
-        written = []
         try:
-            for path, data in files:
-                _atomic_write(path, data)
-                written.append(path)
-            self.store._append_ledger({
+            self.store.append_ledger({
                 "status": "page_saved", "page_id": page_id, "path": self._rel(meta_path),
                 "sha256": meta["sha256"], "retrieved_at": meta["fetched_at"],
-                "task_id": task_id, "source": source_ref, "url": fetched["final_url"]})
-        except Exception as exc:
-            for path in written:
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-            raise StoreError(f"Не удалось сохранить страницу: {exc}") from exc
+                "task_id": task_id, "source": source_ref, "url": fetched["final_url"]}, files)
+        except (OpError, OSError) as exc:
+            code = exc.code if isinstance(exc, OpError) else "operation_incomplete"
+            raise OpError(code, f"Не удалось сохранить страницу: {exc}") from exc
         return meta
 
     def log_failure(self, *, task_id: str, source_ref: str, url: Optional[str], code: str,
@@ -699,7 +689,7 @@ class PageStore:
         if via:
             entry["via"] = via
         try:
-            self.store._append_ledger(entry)
+            self.store.append_ledger(entry)
         except Exception:
             pass
 
@@ -752,7 +742,7 @@ class PageStore:
             return None, None, [f"{page_id}: метаданные не JSON"]
         if not isinstance(meta, dict):
             return None, None, [f"{page_id}: метаданные должны быть объектом"]
-        if sha256_of_record(meta) != entry.get("sha256") or meta.get("sha256") != \
+        if record_sha256(meta) != entry.get("sha256") or meta.get("sha256") != \
                 entry.get("sha256"):
             problems.append(f"{page_id}: хэш метаданных не совпадает")
         if meta.get("page_id") != page_id or meta.get("schema") not in PAGE_SCHEMAS:
@@ -775,13 +765,13 @@ class PageStore:
         text = None
         if sp is None or not sp.is_file():
             problems.append(f"{page_id}: исходник отсутствует")
-        elif _sha(sp.read_bytes()) != meta.get("bytes_sha256"):
+        elif sha256_bytes(sp.read_bytes()) != meta.get("bytes_sha256"):
             problems.append(f"{page_id}: хэш исходника не совпадает")
         if tp is None or not tp.is_file():
             problems.append(f"{page_id}: текст отсутствует")
         else:
             raw = tp.read_bytes()
-            if _sha(raw) != meta.get("text_sha256"):
+            if sha256_bytes(raw) != meta.get("text_sha256"):
                 problems.append(f"{page_id}: хэш текста не совпадает")
             else:
                 text = raw.decode("utf-8", errors="replace")
@@ -792,7 +782,7 @@ class PageStore:
                 problems.append(f"{page_id}: markdown отсутствует")
             else:
                 raw = mdp.read_bytes()
-                if _sha(raw) != meta.get("markdown_sha256"):
+                if sha256_bytes(raw) != meta.get("markdown_sha256"):
                     problems.append(f"{page_id}: хэш markdown не совпадает")
                 else:
                     markdown = raw.decode("utf-8", errors="replace")
@@ -820,7 +810,7 @@ class PageStore:
                 continue
             meta, _, pr = self.load(pid, e)
             rid = src.split("#")[0]
-            if not RECORD_ID_FULL_RE.match(rid) or rid not in self.store._ledger_entries()[0]:
+            if not RECORD_ID_FULL_RE.match(rid) or rid not in self.store.ledger_entries()[0]:
                 pr.append(f"{pid}: исходная веб-запись {src} не найдена в журнале")
             rows.append({"page_id": pid, "source_ref": src,
                          "state": "ok" if not pr else "problem", "problems": pr})
@@ -836,33 +826,12 @@ class PageStore:
                                                                 for r in rows)}
 
 
-def _sha(data: bytes) -> str:
-    import hashlib
-    return hashlib.sha256(data).hexdigest()
-
-
 def _via(meta: Optional[dict]) -> Optional[str]:
     """Способ получения страницы; у page-1 поля retrieval нет — это прямая загрузка."""
     if not meta:
         return None
     r = meta.get("retrieval")
     return r.get("via") if isinstance(r, dict) else "direct"
-
-
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        if path.exists():
-            raise StoreError("файл уже существует")
-        os.replace(tmp, path)
-        tmp = None
-    finally:
-        if tmp and os.path.exists(tmp):
-            os.unlink(tmp)
 
 
 # операции
@@ -874,16 +843,11 @@ def page_fetch(store: RecordStore, pages: PageStore, task_id: str, record_id: st
     ref = f"{record_id}#{citation_number}"
     try:
         rec = store.read(record_id, citation_number)
-    except LookupError as e:
-        code = "invalid_argument" if "ожидалось" in str(e) else "not_found"
-        return {"outcome": "not_applied", "error": {"code": code, "message": str(e)}}
-    except StoreError as e:
-        return {"outcome": "not_applied",
-                "error": {"code": "operation_incomplete", "message": str(e)}}
+    except OpError as e:
+        return Result().fail(e)
     if not rec["integrity_ok"]:
-        return {"outcome": "not_applied", "error": {
-            "code": "integrity_failed",
-            "message": "целостность веб-записи не подтверждена: " + "; ".join(rec["problems"])}}
+        msg = "целостность веб-записи не подтверждена: " + "; ".join(rec["problems"])
+        return Result().fail(OpError("integrity_failed", msg))
     url = rec["citation"]["url"]
     retrieval = {"via": "direct", "third_party": False, "js_rendered": False}
     firecrawl = "not_needed"  # not_needed | not_configured | failed | used
@@ -906,7 +870,7 @@ def page_fetch(store: RecordStore, pages: PageStore, task_id: str, record_id: st
                       "http_status": fetched["http_status"],
                       "content_type": fetched["content_type"],
                       "bytes_len": len(fetched["body"]),
-                      "bytes_sha256": _sha(fetched["body"])}
+                      "bytes_sha256": sha256_bytes(fetched["body"])}
             firecrawl = "failed"
             fetched = firecrawl_scrape(fetched["final_url"], key, client=client,
                                        resolver=resolver)
@@ -936,16 +900,17 @@ def page_fetch(store: RecordStore, pages: PageStore, task_id: str, record_id: st
                 warnings.append("запрос к Firecrawl мог израсходовать кредит; "
                                 "автоматически не повторять")
         return {"outcome": "not_applied",
-                "error": {"code": "page_unavailable", "message": msg},
+                "error": OpError("page_unavailable", msg).as_dict(),
                 "data": data, "warnings": warnings}
     try:
         meta = pages.save(task_id=task_id, source_ref=ref, source_url=url, fetched=fetched,
                           extracted=extracted, retrieval=retrieval)
-    except StoreError as e:
-        pages.log_failure(task_id=task_id, source_ref=ref, url=url, code="store",
-                          message=str(e), via=retrieval["via"])
-        return {"outcome": "not_applied",
-                "error": {"code": "operation_incomplete", "message": str(e)}}
+    except OpError as e:
+        message = mask_keys(str(e), firecrawl_key())
+        if e.code != "dependency_unavailable":
+            pages.log_failure(task_id=task_id, source_ref=ref, url=url, code="store",
+                              message=message, via=retrieval["via"])
+        return Result().fail(OpError("operation_incomplete", message))
     if firecrawl == "used":
         warnings = ["страница получена через сторонний сервис Firecrawl после выполнения "
                     "JavaScript: исходник (.src) — rawHtml от Firecrawl, а не ответ сайта "
@@ -978,8 +943,8 @@ def page_fetch(store: RecordStore, pages: PageStore, task_id: str, record_id: st
 
 def _bad_page_id(page_id) -> Optional[dict]:
     if not isinstance(page_id, str) or not PAGE_ID_RE.match(page_id):
-        return {"outcome": "not_applied", "error": {
-            "code": "invalid_argument", "message": "page_id: ожидалось P-ГГГГММДД-ЧЧММСС-xxxxxx"}}
+        return Result().fail(OpError("invalid_argument",
+                                     "page_id: ожидалось P-ГГГГММДД-ЧЧММСС-xxxxxx"))
     return None
 
 
@@ -1003,23 +968,19 @@ def page_read(pages: PageStore, page_id: str, offset: int = 0,
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0 or \
             isinstance(max_chars, bool) or not isinstance(max_chars, int) or \
             not 1 <= max_chars <= MAX_READ_CHARS:
-        return {"outcome": "not_applied", "error": {
-            "code": "invalid_argument",
-            "message": f"offset ≥ 0, max_chars 1..{MAX_READ_CHARS}"}}
+        return Result().fail(OpError("invalid_argument",
+                                     f"offset ≥ 0, max_chars 1..{MAX_READ_CHARS}"))
     if view not in VIEWS:
-        return {"outcome": "not_applied", "error": {
-            "code": "invalid_argument", "message": f"view: одно из {', '.join(VIEWS)}"}}
+        return Result().fail(OpError("invalid_argument", f"view: одно из {', '.join(VIEWS)}"))
     meta, text, problems = pages.load(page_id, view=view)
     if meta is None:
         code = "not_found" if any("не найдена" in p for p in problems) else \
             "operation_incomplete"
-        return {"outcome": "not_applied", "error": {"code": code,
-                                                    "message": "; ".join(problems)}}
+        return Result().fail(OpError(code, "; ".join(problems)))
     if view == "markdown" and meta.get("markdown_path") is None:
-        return {"outcome": "not_applied", "error": {
-            "code": "invalid_argument",
-            "message": "у страницы нет markdown (есть только у страниц через Firecrawl); "
-                       "используй view=text"}}
+        msg = ("у страницы нет markdown (есть только у страниц через Firecrawl); "
+               "используй view=text")
+        return Result().fail(OpError("invalid_argument", msg))
     data = {**_public_meta(meta), "view": view, "integrity_ok": not problems,
             "problems": problems, "trust": "недоверенный внешний материал"}
     if text is not None:
@@ -1039,13 +1000,11 @@ def excerpt_check(pages: PageStore, page_id: str, excerpt: str) -> dict:
     meta, text, problems = pages.load(page_id)
     if meta is None or problems or text is None:
         code = "not_found" if any("не найдена" in p for p in problems) else "integrity_failed"
-        return {"outcome": "not_applied", "error": {
-            "code": code, "message": "проверка не выполнена: " + "; ".join(problems)}}
+        return Result().fail(OpError(code, "проверка не выполнена: " + "; ".join(problems)))
     try:
         res = find_excerpt(text, excerpt, meta.get("pdf_page_starts"))
     except ValueError as e:
-        return {"outcome": "not_applied", "error": {"code": "invalid_argument",
-                                                    "message": str(e)}}
+        return Result().fail(OpError("invalid_argument", str(e)))
     warnings = ["found — дословное наличие выдержки в извлечённом тексте страницы, а не "
                 "подтверждение утверждения"]
     if _via(meta) == "firecrawl":

@@ -818,8 +818,8 @@ def reference_checks(ctx, root):
 
 def make_web_page(root, text: str):
     """Веб-запись и загруженная страница её источника #1 без сети."""
-    from mcp_web_search.web_record_store import RecordStore, build_sources
-    from mcp_web_search.web_page import PageStore, extract
+    from wikicore.web_record_store import RecordStore, build_sources
+    from wikicore.web_page import PageStore, extract
     store = RecordStore(root)
     response = {"choices": [{"message": {"content": "Ответ [1] [2]."}}],
                 "citations": ["https://example.invalid/one", "https://example.invalid/two"]}

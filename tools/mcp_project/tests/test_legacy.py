@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from wikicore import taskmodel, ledger, graphicsblocks
 from wikicore.fsutil import sha256_bytes
-from mcp_web_search.web_record_store import SOURCES_BLOCK_RE
+from wikicore.web_record_store import SOURCES_BLOCK_RE
 
 old = "<!-- wikillm:server -->"
 card = taskmodel.Card("# План\n\n## Архив задачи (wikillm)\n\n" + old + "\n\x60\x60\x60json\n{}\n\x60\x60\x60\n")
@@ -32,7 +32,7 @@ changed = graphicsblocks.replace_blocks(prior, {"1": block("new\n")})
 assert "wikillm-graphics" in changed and not graphicsblocks.edited_blocks(changed)
 assert len(SOURCES_BLOCK_RE.findall("\x60\x60\x60wikillm-sources\n{}\n\x60\x60\x60\n\x60\x60\x60product-agent-sources\n{}\n\x60\x60\x60")) == 2
 
-from mcp_web_search.web_record_store import parse_sources_block
+from wikicore.web_record_store import parse_sources_block
 data, error = parse_sources_block('\x60\x60\x60wikillm-sources\n[{"n":1,"material_type":"article"}]\n\x60\x60\x60\n'
                                   '\x60\x60\x60product-agent-sources\n[{"n":2,"material_type":"article"}]\n\x60\x60\x60')
 assert error is None and set(data) == {1, 2}

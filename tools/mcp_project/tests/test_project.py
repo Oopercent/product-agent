@@ -662,7 +662,7 @@ def _example_config_checks(root):
     from wikicore.modelcall import endpoint, request_body
     from mcp_checker import checker_server as CS
     from mcp_web_search import web_search_server as WS
-    from mcp_web_search.web_record_store import RecordStore
+    from wikicore.web_record_store import RecordStore
     path = temporary_example(root)
     blocked = AssertionError("конфигурация не должна вызывать сеть")
     with patch("socket.socket.connect", side_effect=blocked), \

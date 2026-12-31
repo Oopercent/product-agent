@@ -29,8 +29,12 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .errors import OpError
+from .fsutil import file_lock
 
 DISABLED_FEATURES = (
     "shell_tool", "unified_exec", "view_image", "apps", "browser_use", "browser_use_external",
@@ -827,7 +831,7 @@ def chat(svc, messages: list[dict], *, output_schema: dict | None = None,
     finally:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
-        release_home_lock(lock)
+        lock.close()
 
 
 # Межпроцессная блокировка общей папки настроек Codex допускает только один
@@ -836,38 +840,11 @@ def chat(svc, messages: list[dict], *, output_schema: dict | None = None,
 HOME_LOCK_NAME = "product-agent-codex.lock"
 
 
-def acquire_home_lock(home: Path):
-    """Файл с захваченной блокировкой или None, если папку занял другой вызов."""
+def acquire_home_lock(home: Path) -> ExitStack | None:
+    """Возвращает удерживаемую блокировку или None, если папка занята."""
+    lock = ExitStack()
     try:
-        f = open(Path(home) / HOME_LOCK_NAME, "a+b")
-    except OSError:
+        lock.enter_context(file_lock(home / HOME_LOCK_NAME, timeout=0))
+    except (OpError, OSError):
         return None
-    try:
-        if os.name == "nt":
-            import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        f.close()
-        return None
-    return f
-
-
-def release_home_lock(f) -> None:
-    if f is None:
-        return
-    try:
-        if os.name == "nt":
-            import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        pass
-    finally:
-        f.close()
+    return lock

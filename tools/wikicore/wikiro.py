@@ -28,14 +28,13 @@ receipt_id — уникальный номер квитанции. Сервер 
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import threading
 from pathlib import Path
 from typing import Literal  # нужен pydantic при разборе аннотаций инструментов
 
 from .errors import OpError, run_op
-from .fsutil import sha256_bytes
+from .fsutil import append_line, sha256_bytes
 
 OPERATIONS = ("wiki_page_list", "wiki_page_search", "wiki_graph_read", "wiki_page_read")
 SERVER_NAME = "wiki_ro"
@@ -195,10 +194,7 @@ class WikiReader:
         if self.receipts_path is None:
             return
         line = json.dumps(receipt, ensure_ascii=False) + "\n"
-        with open(self.receipts_path, "a", encoding="utf-8", newline="\n") as f:
-            f.write(line)
-            f.flush()
-            os.fsync(f.fileno())
+        append_line(self.receipts_path, line)
 
 
 # сервер MCP

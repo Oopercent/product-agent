@@ -19,7 +19,15 @@ Lint при `ingest_finish` и после `review_correction` выполняет
 py -3.13 -B launch.py machine.json checker
 ```
 
-Транспорт — MCP stdio, внутреннее имя `product-agent-checker`. [Подключения и зависимости](../README.md). Для веб-оснований используется `mcp_web_search.web_record_store`, для вызовов моделей — `wikicore/modelhttp.py` или `wikicore/modelcodex.py`.
+Транспорт — MCP stdio, внутреннее имя `product-agent-checker`.
+[Подключения и зависимости](../README.md). Вызовы моделей
+выполняет `wikicore/modelhttp.py` или `wikicore/modelcodex.py`.
+
+Для проверки веб-оснований checker читает записи через
+[web_record_store.py](../wikicore/web_record_store.py), а страницы и выдержки проверяет
+через [web_page.py](../wikicore/web_page.py). Хранилище открывается с `read_only=True`,
+без создания каталогов, пробных файлов и блокировок. Для wiki учитываются только
+опубликованные основания.
 
 ### Конфигурация
 
