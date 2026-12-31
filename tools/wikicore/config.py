@@ -17,6 +17,9 @@ from typing import Any
 
 import yaml
 
+from .conversionconfig import BUDGET_MARGIN, CODEX_BATCH_TIMEOUT, parse_conversion
+from .errors import ConfigError
+
 SCHEMA_VERSION = 1
 HTTP_PROTOCOL = "openai_chat_completions"
 CODEX_PROTOCOL = "codex_cli"
@@ -24,10 +27,6 @@ PROTOCOLS = {HTTP_PROTOCOL, CODEX_PROTOCOL}
 CODEX_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra"}
 CONFIG_ENV = "AGENT_CONFIG"
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
-
-
-class ConfigError(Exception):
-    pass
 
 
 # чтение YAML
@@ -178,7 +177,7 @@ CODEX_KEYS = {"protocol", "model", "reasoning_effort", "codex_home", "context_wi
               "effective_context_window_percent", "materials_limit_tokens"}
 
 
-def _abs_path(v: Any, where: str) -> str:
+def abs_path(v: Any, where: str) -> str:
     """Абсолютный путь; допускаются переменные окружения вида %LOCALAPPDATA%."""
     raw = _str(v, where)
     if os.name != "nt":
@@ -205,10 +204,10 @@ def _codex_provider(p: Any, name: str) -> Provider:
                      integer=True)
     settings = CodexSettings(
         model=_str(p["model"], f"{where}.model"), reasoning_effort=effort,
-        codex_home=_abs_path(p["codex_home"], f"{where}.codex_home"),
+        codex_home=abs_path(p["codex_home"], f"{where}.codex_home"),
         context_window_tokens=window, effective_context_window_percent=pct,
         materials_limit_tokens=materials,
-        executable=(_abs_path(p["executable"], f"{where}.executable")
+        executable=(abs_path(p["executable"], f"{where}.executable")
                     if p.get("executable") is not None else None))
     if materials >= settings.effective_window_tokens:
         raise ConfigError(f"{where}.materials_limit_tokens: не меньше эффективного окна")
@@ -291,7 +290,7 @@ def _checker_limits(d: Any) -> dict:
             for k in CHECKER_LIMITS}
 
 
-def _model_common(d: dict, where: str, cfg_raw: dict) -> dict:
+def model_common(d: dict, where: str, cfg_raw: dict) -> dict:
     prov = _provider(cfg_raw, d["provider"], f"{where}.provider")
     model = d.get("model")
     if model is not None:
@@ -328,7 +327,6 @@ def _graphics_provider(conversion: dict, cfg_raw: dict) -> None:
                           "HTTP-вариант задаётся общим адресом и api_key_env без provider")
     from dataclasses import asdict
 
-    from .graphicsprovider import BUDGET_MARGIN, CODEX_BATCH_TIMEOUT
     g["provider_protocol"] = CODEX_PROTOCOL
     g["codex"] = asdict(prov.codex)
     g["timeout_seconds"] = g.get("timeout_seconds", CODEX_BATCH_TIMEOUT)
@@ -362,7 +360,7 @@ def runtime():
     if not (root / "workspace/config/lint.yaml").is_file():
         raise ConfigError("KNOWLEDGE_ROOT: нет workspace/config/lint.yaml")
     storage = load_yaml(config).get("storage", {})
-    if Path(_abs_path(storage.get("root"), "storage.root")).resolve() != root:
+    if Path(abs_path(storage.get("root"), "storage.root")).resolve() != root:
         raise ConfigError("KNOWLEDGE_ROOT не совпадает с storage.root")
     return root
 
@@ -406,7 +404,7 @@ def load(service: str, path: Path | None = None) -> Config:
     if raw["schema_version"] != SCHEMA_VERSION:
         raise ConfigError(f"schema_version: ожидалось {SCHEMA_VERSION}")
     st = _keys(raw["storage"], "storage", {"root"})
-    root = Path(_abs_path(st["root"], "storage.root"))
+    root = Path(abs_path(st["root"], "storage.root"))
     endpoint = model_url(raw)
     services = raw["services"]
     if not isinstance(services, dict):
@@ -431,7 +429,7 @@ def load(service: str, path: Path | None = None) -> Config:
         d = _keys(services.get("web_search"), "services.web_search",
                   {"provider", "model", "generation", "response_reserve_tokens",
                    "timeout_seconds", "verified_filters"}, WEB_KEYS)
-        common = _model_common(d, "services.web_search", raw)
+        common = model_common(d, "services.web_search", raw)
         if common["provider"].protocol != HTTP_PROTOCOL:
             raise ConfigError("services.web_search.provider: веб-поиск работает только через "
                               f"{HTTP_PROTOCOL}")
@@ -465,7 +463,7 @@ def load(service: str, path: Path | None = None) -> Config:
                        "response_reserve_tokens", "timeout_seconds"} - set(d)
             if missing:
                 raise ConfigError(f"services.checker: для модельного вызова нет полей {sorted(missing)}")
-            common = _model_common(d, "services.checker", raw)
+            common = model_common(d, "services.checker", raw)
             if common["provider"].codex is None:
                 common["model"] = model
             if common["context_tokens"] is None:
@@ -511,7 +509,6 @@ def load(service: str, path: Path | None = None) -> Config:
         if not isinstance(ck, dict):
             raise ConfigError("services.checker: не задан (лимиты проверок общие для project и checker)")
         cfg.project = {"calculation": calc, "limits": _checker_limits(ck.get("limits"))}
-        from .conversionconfig import parse_conversion
         conversion = parse_conversion(d.get("conversion"))
         if "graphics" in conversion:
             conversion["graphics"]["base_url"] = endpoint

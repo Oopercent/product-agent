@@ -7,6 +7,7 @@ from pathlib import Path
 import json
 
 from .errors import OpError
+from .ledger import parse_sources
 from .fsutil import atomic_create,atomic_replace,canonical_json,sha256_file
 from .conversion import state_dir
 
@@ -56,7 +57,7 @@ def publish_pair(ctx,source,relative,digest,result,previous,*,review_approved=Fa
             raise OpError('version_conflict','план публикации другой версии')
     else:
         files=[]
-        registered,_=__import__('wikicore.ledger',fromlist=['parse_sources']).parse_sources(ctx.sources_path)
+        registered,_=parse_sources(ctx.sources_path)
         output_names=[ctx.vault.rel(dst) for src,dst in sources if dst.suffix.lower()=='.md']
         if not review_approved and set(prior)!=set(output_names) and any(p in registered for p in prior):
             raise OpError('confirmation_required','состав зарегистрированных глав изменился',

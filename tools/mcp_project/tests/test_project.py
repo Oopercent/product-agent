@@ -274,7 +274,8 @@ def run(tmp: Path):
                                     rc["review_correction"]["change"]}}
     r = op(W.wiki_page_replace, ctx, "DEF-0002-klient", def_sha, DEF, missing)
     check("correction finding resolves", code(r) == "not_found", str(r))
-    from wikicore.journal import append, parse_journal
+    from wikicore.reviewlog import append
+    from wikicore.journal import parse_journal
     append(ctx.journal_path, parse_journal(ctx.journal_path), [{"type": "finding",
         "review_id": "RV-20261031-001", "finding_id": "M1", "location": {"page": "wiki/DEF-0002-klient.md"},
         "reason": "опечатка"}])
@@ -360,7 +361,7 @@ def run(tmp: Path):
 
     # ---- dangling intent reconciliation
     st = parse_log(ctx.log_path)
-    from wikicore.ledger import append_records
+    from wikicore.wikilog import append_records
     tgt = "---\nstatus: draft\nsources: [raw/a/new.md]\n---\n# Висящая\n".encode("utf-8")
     append_records(ctx.log_path, st, [{"type": "write_intent", "ingest_id": iid2,
                                        "page": "CON-0099-hang.md", "before": None,
@@ -422,7 +423,8 @@ def run(tmp: Path):
 
 
 def cancellation_checks(root):
-    from wikicore.ledger import append_records, ingest_states
+    from wikicore.wikilog import append_records
+    from wikicore.ledger import ingest_states
     root.mkdir()
     (root / "raw").mkdir()
     (root / "wiki").mkdir()
@@ -570,7 +572,7 @@ def _configured_limits_checks(root):
     import yaml
     from mcp_project import project_server as PS
     from wikicore.config import load
-    from wikicore.journal import append
+    from wikicore.reviewlog import append
     root.mkdir()
     (root / "raw").mkdir()
     (root / "wiki").mkdir()
@@ -659,7 +661,7 @@ def _example_config_checks(root):
     from unittest.mock import patch
     from mcp_project import project_server as PS
     from wikicore import config as C
-    from wikicore.modelcall import endpoint, request_body
+    from wikicore.modelapi import endpoint, request_body
     from mcp_checker import checker_server as CS
     from mcp_web_search import web_search_server as WS
     from wikicore.web_record_store import RecordStore

@@ -10,7 +10,8 @@ from .errors import OpError
 from .fsutil import atomic_create, atomic_replace, canonical_json, file_lock, lock_path_for, \
     sha256_bytes
 from .journal import JOURNAL_NAME, parse_journal
-from .ledger import append_records, dangling_intents, file_sha_or_none, parse_log, require_ok
+from .wikilog import append_records
+from .ledger import dangling_intents, file_sha_or_none, parse_log, require_ok
 from .lintrules import Rules, is_wiki_page_name, load_rules
 from .paths import Vault, filename_key
 

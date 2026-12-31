@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 from wikicore.errors import OpError, run_op  # noqa: E402
+from wikicore import wikilog
 from wikicore import lines as L  # noqa: E402
 from wikicore import paths as P  # noqa: E402
 from wikicore import fsutil as F  # noqa: E402
@@ -218,15 +219,15 @@ def test_ledger(tmp: Path):
     st = G.parse_log(log)
     check('log absent ok', st.ok and st.next_seq == 1 and st.last_sha is None)
     src = [{'path': 'raw/a.md', 'sha256': '0' * 64}]
-    recs = G.append_records(log, st, [{'type': 'ingest_begin', 'ingest_id': 'I1', 'sources': src}], heading='ingest тест')
+    recs = wikilog.append_records(log, st, [{'type': 'ingest_begin', 'ingest_id': 'I1', 'sources': src}], heading='ingest тест')
     check('append seq1', recs[0]['seq'] == 1 and recs[0]['prev'] is None)
-    G.append_records(log, st, [{'type': 'write_intent', 'ingest_id': 'I1', 'page': 'SUM-0001-a.md', 'before': None, 'target': 'x'}])
+    wikilog.append_records(log, st, [{'type': 'write_intent', 'ingest_id': 'I1', 'page': 'SUM-0001-a.md', 'before': None, 'target': 'x'}])
     st2 = G.parse_log(log)
     check('chain ok', st2.ok and len(st2.records) == 2 and st2.records[1]['prev'] == st2.records[0]['sha256'], str(st2.problems))
     check('state matches file', st2.last_sha == st.last_sha and st2.next_seq == 3)
     ing = G.ingest_states(st2)
     check('dangling intent', len(ing['I1'].dangling) == 1 and not ing['I1'].pages)
-    G.append_records(log, st2, [{'type': 'write_result', 'intent_seq': 2, 'status': 'written', 'sha256_after': 'a' * 64}])
+    wikilog.append_records(log, st2, [{'type': 'write_result', 'intent_seq': 2, 'status': 'written', 'sha256_after': 'a' * 64}])
     st3 = G.parse_log(log)
     ing = G.ingest_states(st3)
     check('page accounted', 'SUM-0001-a.md' in ing['I1'].pages and not ing['I1'].dangling and not G.dangling_intents(st3))
@@ -237,7 +238,7 @@ def test_ledger(tmp: Path):
     bad.write_bytes(raw.replace(b'"page":"SUM-0001-a.md"', b'"page":"SUM-0001-b.md"'))
     sb = G.parse_log(bad)
     check('tamper detected', not sb.ok, str(sb.problems))
-    check('tamper stops writes', err_code(G.append_records, bad, sb, [{'type': 'x'}]) == 'operation_incomplete')
+    check('tamper stops writes', err_code(wikilog.append_records, bad, sb, [{'type': 'x'}]) == 'operation_incomplete')
     gap = d / 'gap.md'
     gap.write_bytes(b'\n'.join(l for l in raw.split(b'\n') if b'"seq":2,' not in l))
     sg = G.parse_log(gap)
@@ -247,7 +248,7 @@ def test_ledger(tmp: Path):
     check('truncated record detected', not G.parse_log(cut).ok)
     sp = d / 'SOURCES.md'
     entries = {'raw/b c.md': {'path': 'raw/b c.md', 'sha256': 'b' * 64, 'ingest_id': 'I1'}, 'raw/a.md': {'path': 'raw/a.md', 'sha256': 'c' * 64, 'ingest_id': 'I1'}}
-    G.write_sources(sp, entries)
+    wikilog.write_sources(sp, entries)
     got, probs = G.parse_sources(sp)
     check('sources roundtrip', got == entries and not probs, str(probs))
     stext = sp.read_text(encoding='utf-8')

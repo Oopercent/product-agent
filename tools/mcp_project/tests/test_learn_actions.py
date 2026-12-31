@@ -10,7 +10,7 @@ from unittest.mock import patch
 import yaml
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore import learn as D, learn_actions as S
+from wikicore import learn as D, learn_actions as S, learn_store
 from wikicore.errors import run_op
 from wikicore.paths import Vault
 
@@ -133,7 +133,7 @@ class Actions(unittest.TestCase):
         self.assertEqual(len(list((self.area / "episodes").iterdir())), 1)
         self.assertIn("error", self.write("episode_add_later", episode_id=ep["episode_id"],
                       expected_sha256=ep["sha256"], text="я" * 9000))
-        with patch.object(D, "RULE_LIMIT_BYTES", 30):
+        with patch.object(learn_store, "RULE_LIMIT_BYTES", 30):
             self.assertEqual(self.write("rule_add", **self.rule, evidence=[ep["episode_id"]])
                              ["error"]["code"], "too_large")
         self.assertFalse((self.area / "dialog-rules.md").exists())

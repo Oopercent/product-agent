@@ -33,7 +33,9 @@ from pathlib import Path
 
 from .errors import OpError
 from .fsutil import sha256_bytes
-from .journal import append, review_records, review_summary
+from .reviewlog import append, new_review_id, outcome_record
+from .journal import review_records
+from .materials import read_text, resolve_code
 
 SCOPE = "second_opinion"
 TEMPLATE_VERSION = "second_opinion/1"
@@ -95,7 +97,7 @@ WIKI_BUDGET_MIN_CHARS = 8_000
 
 # материалы
 
-def _norm(text: str) -> str:
+def norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -120,13 +122,12 @@ def _inside(base: Path, rel: str, what: str) -> Path:
 
 
 def _file_text(p: Path) -> tuple[str | None, list[str], bool]:
-    from .checkops import _read_text
     if p.suffix.lower() in CODE_SUFFIXES:
         try:
             return p.read_bytes().decode("utf-8"), [], True
         except UnicodeDecodeError:
             return None, ["файл не в UTF-8"], False
-    return _read_text(p)
+    return read_text(p)
 
 
 def _web_record(root: Path, ref: str):
@@ -189,7 +190,6 @@ def resolve(root: Path, task_id: str, kind: str, ref: str, *, text: bool = True)
             out["text"] = "\n\n".join(parts)
         return out
     if kind == "code":
-        from .consult import resolve_code
         return resolve_code(root, ref, text=text)
     if kind == "web_record":
         rid, record = _web_record(root, ref)
@@ -360,17 +360,17 @@ def _materials_record(ids: dict) -> list[dict]:
 
 
 
-def _read_match(mid: str, m: dict | None, excerpt: str, reads: list[dict]) -> dict | None:
+def read_match(mid: str, m: dict | None, excerpt: str, reads: list[dict]) -> dict | None:
     """Фрагмент выдачи wiki_ro той же страницы, содержащий выдержку (первый по порядку)."""
     from .wikiro import page_key
     key = page_key(m["ref"]) if m is not None and m["kind"] == "wiki_page" else page_key(mid)
     if key is None:
         return None
-    needle = _norm(excerpt)
+    needle = norm(excerpt)
     for fr in reads:
         if m and m["kind"] == "wiki_page" and fr["sha256"] != m["sha256"]:
             continue
-        if fr["page"] == key and needle in _norm(fr["text"]):
+        if fr["page"] == key and needle in norm(fr["text"]):
             return fr
     return None
 
@@ -386,10 +386,10 @@ def _findings(obj: dict, ids: dict, reads: list[dict] | None = None) -> list[dic
         read = None
         if not excerpt.strip():
             check = "not_given"
-        elif m is not None and m.get("text") and _norm(excerpt) in _norm(m["text"]):
+        elif m is not None and m.get("text") and norm(excerpt) in norm(m["text"]):
             check = "found"
         else:
-            read = _read_match(mid, m, excerpt, reads or []) if reads else None
+            read = read_match(mid, m, excerpt, reads or []) if reads else None
             check = "found_in_read" if read else "not_found"
         loc = {"material": mid, "kind": m["kind"] if m else ("wiki_read" if read else None),
                "ref": m["ref"] if m else (read["page"] if read else None),
@@ -410,7 +410,7 @@ def _findings(obj: dict, ids: dict, reads: list[dict] | None = None) -> list[dic
     return out
 
 
-def _wiki_summary(rec: dict) -> dict:
+def wiki_summary(rec: dict) -> dict:
     """Краткий итог чтения wiki для ответа и записи opinion."""
     rs = rec["receipts"]
     return {"calls": len(rs),
@@ -427,7 +427,7 @@ def _wiki_summary(rec: dict) -> dict:
 def second_opinion(res, ctx, task_id: str, question: str, materials: list,
                    owner_statement: str,
                    retry_receipt=None, retry_owner_statement=None):
-    from .checkops import TEXT_LIMIT, _new_review_id, _outcome_record
+    from .materials import TEXT_LIMIT
     from .modelcall import chat, estimate_request_tokens, parse_json_diagnostic
     from .reviewschema import review_schema_error
     from .taskmodel import load_card
@@ -480,7 +480,7 @@ def second_opinion(res, ctx, task_id: str, question: str, materials: list,
             # Повторная сверка версий непосредственно перед записью намерения.
             _resolve_all(ctx.root, task_id, materials, text=False)
             retry = paidretry.direct_retry(ctx, st, SCOPE, task_id, retry_receipt, retry_owner_statement)
-            rid = _new_review_id(st)
+            rid = new_review_id(st)
             active.enter_context(paidretry.live_attempt(ctx, rid))
             append(ctx.journal_path, st, [{
                 "type": "attempt", "event": "model_send", "scope": SCOPE, "target_id": task_id,
@@ -520,7 +520,7 @@ def second_opinion(res, ctx, task_id: str, question: str, materials: list,
         with ctx.lock():
             st = ctx.journal()
             rid = res.data["review_id"] = paidretry.response_id(st, rid, wiki_record)
-            append(ctx.journal_path, st, [_outcome_record(SCOPE, task_id, rid, reply, obj)]
+            append(ctx.journal_path, st, [outcome_record(SCOPE, task_id, rid, reply, obj)]
                    + ([wiki_record] if wiki_record else []))
             if reply.status == "unknown":
                 res.done("исход и замечания")
@@ -550,14 +550,14 @@ def second_opinion(res, ctx, task_id: str, question: str, materials: list,
                          "question": question, "materials": mats, "model": ctx.model_info(),
                          "template_version": template, "limitations": lims,
                          "findings_count": counts,
-                         **({"wiki_reads": _wiki_summary(wiki_record)} if wiki_record else {})})
+                         **({"wiki_reads": wiki_summary(wiki_record)} if wiki_record else {})})
             append(ctx.journal_path, st, recs)
     res.done("исход и замечания")
     res.data.update({"review_id": rid, "task_id": task_id, "kind": SCOPE, "status": status,
                      "question": question, "materials": mats, "model": ctx.model_info(),
                      "template_version": template, "findings_count": counts,
                      "findings": findings[:30], "limitations": lims,
-                     **({"wiki_reads": _wiki_summary(wiki_record)} if wiki_record else {})})
+                     **({"wiki_reads": wiki_summary(wiki_record)} if wiki_record else {})})
     if len(findings) > 30:
         res.warn(f"показаны 30 из {len(findings)} замечаний; полностью — review_read")
     if counts["excerpt_not_found"]:
@@ -568,14 +568,14 @@ def second_opinion(res, ctx, task_id: str, question: str, materials: list,
 
 # чтение
 
-def _marks(summary) -> dict:
+def finding_marks(summary) -> dict:
     out = {}
     for m in summary["marks"]:
         out[m["finding_id"]] = {"mark": m["mark"], "at": m.get("at")}
     return out
 
 
-def _status(summary, opinion) -> str:
+def opinion_status(summary, opinion) -> str:
     if summary["model_request"] == "unknown":
         return "unknown"
     return opinion.get("status") if opinion else "unknown"
@@ -593,10 +593,10 @@ def _views(ctx, st, s):
 
 def read_view(res, ctx, st, s):
     send, opinion, mats = _views(ctx, st, s)
-    marks = _marks(s)
+    marks = finding_marks(s)
     res.data.update({
         "review_id": s["review_id"], "scope": SCOPE, "kind": SCOPE, "task_id": s["target_id"],
-        "target_id": s["target_id"], "verdict": None, "status": _status(s, opinion),
+        "target_id": s["target_id"], "verdict": None, "status": opinion_status(s, opinion),
         "model_request": s["model_request"], "question": send.get("question"),
         "owner_statement": send.get("owner_statement"), "materials": mats,
         "materials_current": all(m["current"] for m in mats) if mats else None,
@@ -625,7 +625,7 @@ def read_view(res, ctx, st, s):
 
 def status_view(res, ctx, st, s):
     send, opinion, mats = _views(ctx, st, s)
-    status = _status(s, opinion)
+    status = opinion_status(s, opinion)
     res.data.update({"review_id": s["review_id"], "scope": SCOPE, "kind": SCOPE,
                      "task_id": s["target_id"], "target_id": s["target_id"], "verdict": None,
                      "status": status, "model_request": s["model_request"],
@@ -636,68 +636,3 @@ def status_view(res, ctx, st, s):
         res.warn("исход внешнего запроса неизвестен; запрос статуса у шлюза не реализован. "
                  "Автоматического повтора нет; новый вызов — только по новому прямому слову "
                  "владельца, возможна двойная оплата")
-
-
-# список проверок задачи
-
-def _finding_counts(summary) -> dict:
-    marks = _marks(summary)
-    ids = [f.get("finding_id") for f in summary["findings"]]
-    correct = sum(1 for i in ids if (marks.get(i) or {}).get("mark") == "correct")
-    false = sum(1 for i in ids if (marks.get(i) or {}).get("mark") == "false")
-    return {"findings": len(ids), "marked_correct": correct, "marked_false": false,
-            "unmarked": len(ids) - correct - false}
-
-
-def task_reviews(root: Path, st, task_id: str) -> list[dict]:
-    """Проверки задачи из журнала: вторые мнения, консультации, архивные записи, прежние
-    plan_review."""
-    from .consult import SCOPE as CONSULT_SCOPE, task_review_item
-    order, seen = [], set()
-    for r in st.records:
-        rid = r.get("review_id")
-        if rid and rid not in seen and r.get("target_id") == task_id and \
-                r.get("scope") in ("verify", SCOPE, CONSULT_SCOPE):
-            seen.add(rid)
-            order.append(rid)
-    out = []
-    for rid in order:
-        s = review_summary(st, rid)
-        recs = review_records(st, rid)
-        first = recs[0]
-        item = {"review_id": rid, "at": first.get("at"), **_finding_counts(s)}
-        if s["scope"] == CONSULT_SCOPE:
-            item.update(task_review_item(root, task_id, s, recs))
-        elif s["scope"] == SCOPE:
-            send = next((x for x in recs if x.get("event") == "model_send"), {})
-            opinion = next((x for x in reversed(recs) if x.get("type") == "opinion"), None)
-            item.update(kind=SCOPE, question=send.get("question"), status=_status(s, opinion),
-                        verdict=None,
-                        materials=[{"kind": m.get("kind"), "ref": m.get("ref"),
-                                    "sha256": m.get("sha256"),
-                                    **material_current(root, task_id, m)}
-                                   for m in send.get("materials") or []])
-        else:
-            v = s["verdict_record"] or {}
-            mode = v.get("mode") or first.get("mode")
-            versions = s["versions"] or {}
-            if mode == "plan":
-                item["kind"] = "plan_review"
-                mats = [{"kind": "plan", "ref": task_id,
-                         "sha256": versions.get("plan_sha256")}]
-            else:
-                item["kind"] = "result_verify"
-                item["mode"] = mode
-                if v.get("question") or first.get("question"):
-                    item["question"] = v.get("question") or first.get("question")
-                mats = [{"kind": "result", "ref": task_id,
-                         "sha256": versions.get("content_sha256")}]
-            item["verdict"] = s["verdict"]
-            item["status"] = s["verdict"] or ("unknown" if s["model_request"] == "unknown"
-                                              else "no_verdict")
-            item["materials"] = [{**m, **material_current(root, task_id, m)} for m in mats]
-        cur = [m["current"] for m in item["materials"]]
-        item["materials_current"] = all(cur) if cur and None not in cur else (
-            False if False in cur else None)
-        out.append(item)
-    return out

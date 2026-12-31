@@ -14,6 +14,9 @@ SERVICE_FILES = ("index.md", "graph.json", "SOURCES.md", "log.md")
 WIKILINK_RE = re.compile(r"\[\[([^\[\]\n|#]+)(?:#([^\[\]\n|]*))?(?:\|([^\[\]\n]*))?\]\]")
 MDLINK_RE = re.compile(r"(?<!!)\[([^\]\n]*)\]\(([^)\s]+\.md)(?:#([^)\s]*))?\)")
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+CITE_RE = re.compile(
+    r"\(\s*\[\[(SUM-[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]"
+    r"\s*,\s*(.*?)\s*,\s*«(.+?)»\s*\)")
 FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 

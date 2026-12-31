@@ -304,7 +304,7 @@ def _reviews_view(res, ctx, task_id, *, journal=None) -> dict:
     Недоступный или повреждённый журнал не блокирует чтение: список пуст, а причина
     указана в reviews_problem — это не означает «проверок нет».
     """
-    from .secondopinion import task_reviews
+    from .checkops import task_reviews
     try:
         st = journal if journal is not None else ctx.journal()
         if not st.ok:

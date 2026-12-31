@@ -17,13 +17,14 @@ from .pagecheck import page_receipt, unchecked
 from .errors import OpError
 from .fsutil import (atomic_create, atomic_replace, file_lock, local_date, lock_path_for,
                      sha256_bytes)
-from .ledger import append_records, file_sha_or_none
+from .wikilog import append_records
+from .ledger import file_sha_or_none
 from .lines import check_new_text, decode_utf8
 from . import plantuml
 from .lintrules import form_problems
 from .markdown import as_list, page_kind, parse_meta, parse_page, split_frontmatter
 from .project_base import READ_LIMIT_CHARS, reconcile_dangling, write_page
-from .wikiops import _existing_stems, _rebuild_catalog, _sha_arg
+from .wikiops import existing_stems, rebuild_catalog, sha_arg
 
 NL = chr(10)
 CR = chr(13)
@@ -341,7 +342,7 @@ def _supersede_old(old_text, new_id, what):
 
 
 def decision_supersede(res, ctx, decision_id, expected_sha256, content):
-    _sha_arg(expected_sha256, 'expected_sha256')
+    sha_arg(expected_sha256, 'expected_sha256')
     _check_did(decision_id)
     if not isinstance(content, str):
         raise OpError('invalid_argument', 'content: ожидалась строка')
@@ -454,7 +455,7 @@ def _reason(v):
 
 
 def _load_page(ctx, page, expected_sha256):
-    _sha_arg(expected_sha256, 'expected_sha256')
+    sha_arg(expected_sha256, 'expected_sha256')
     name = ctx.page_name(page)
     data = ctx.page_path(name, must_exist=True).read_bytes()
     sha = sha256_bytes(data)
@@ -557,7 +558,7 @@ def _write_baseline(bp, old_sha, data):
 
 
 def _form_check(ctx, name, text):
-    probs, _p = form_problems(name, text, ctx.rules, existing=_existing_stems(ctx))
+    probs, _p = form_problems(name, text, ctx.rules, existing=existing_stems(ctx))
     if probs:
         raise OpError('invalid_argument', 'страница не проходит проверку формы',
                       {'page': 'wiki/' + name, 'problems': probs})
@@ -569,7 +570,7 @@ def _finish_log(ctx, st, res, name, op, decision_id, receipt, before_sha):
                                        'page_sha256': receipt['sha256'],
                                        'baseline_sha256': receipt['sha256']}],
                    heading=('утверждение ' if op == 'approve' else 'правка утверждённой ') + name)
-    cat = _rebuild_catalog(ctx, st, res, reason='approval')
+    cat = rebuild_catalog(ctx, st, res, reason='approval')
     res.done('log и каталог')
     res.data.update(receipt)
     res.data['decision_id'] = decision_id
@@ -643,7 +644,7 @@ def wiki_page_amend(res, ctx, page, expected_sha256, expected_baseline_sha256, a
                     reason, decision_id=None, content=None):
     if content is not None and content != approved_content:
         raise OpError('confirmation_required', 'текст правки не совпадает с approved_content')
-    _sha_arg(expected_baseline_sha256, 'expected_baseline_sha256')
+    sha_arg(expected_baseline_sha256, 'expected_baseline_sha256')
     check_new_text(approved_content, 'approved_content')
     reason = _reason(reason)
     if decision_id is not None:

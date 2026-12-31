@@ -33,7 +33,7 @@ def filename_key(name):
     return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
 
 
-def _is_link_or_junction(p: Path) -> bool:
+def is_link_or_junction(p: Path) -> bool:
     try:
         st = os.lstat(p)
     except FileNotFoundError:
@@ -119,12 +119,12 @@ class Vault:
         cur = self.root
         for comp in area.relative_to(self.root).parts:
             cur = cur / comp
-            if _is_link_or_junction(cur):
+            if is_link_or_junction(cur):
                 raise OpError("path_forbidden", "область хранилища является ссылкой", comp)
         cur = area
         for comp in parts:
             cur = cur / comp
-            if _is_link_or_junction(cur):
+            if is_link_or_junction(cur):
                 raise OpError("path_forbidden", "символическая ссылка или junction в пути", rel)
         if cur.exists():
             real = Path(os.path.realpath(cur))

@@ -7,7 +7,8 @@ from test_source_updates import SourceFixture, SUM, W, A, op, run_lint, sha256_f
 from wikicore.conversion import save_state, state_dir, provenance_header
 from wikicore.convertresponse import compact_convert
 from wikicore.graphicsblocks import make_block
-from wikicore.ledger import parse_sources, write_sources
+from wikicore.ledger import parse_sources
+from wikicore.wikilog import write_sources
 
 
 class PairFixture(SourceFixture):

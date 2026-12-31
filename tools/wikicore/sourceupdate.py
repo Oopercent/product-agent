@@ -10,9 +10,10 @@ from pathlib import PurePosixPath
 from . import catalog
 from .errors import OpError
 from .fsutil import sha256_bytes
-from .ledger import (append_records, approved_source_moves, file_sha_or_none, ingest_states,
+from .wikilog import append_records, write_sources
+from .ledger import (approved_source_moves, file_sha_or_none, ingest_states,
                      parse_sources, render_sources,
-                     source_identity, write_sources)
+                     source_identity)
 from .markdown import as_list, page_kind
 
 
@@ -142,10 +143,10 @@ def cited_sums(built, related):
 
 
 def approved_reviews(ctx, ing, built, names):
-    from .lintcheck import ReviewSources, _SourceTexts, excerpt_status, find_citations
+    from .lintcheck import ReviewSources, SourceTexts, excerpt_status, find_citations
 
     review = ReviewSources(ing, parse_sources(ctx.sources_path)[0])
-    texts = _SourceTexts(ctx.vault.root)
+    texts = SourceTexts(ctx.vault.root)
     reviews = {}
     for path in sorted(names):
         name = path.removeprefix("wiki/")

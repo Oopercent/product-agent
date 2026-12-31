@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from wikicore import diagrams
 from wikicore import approval, c4model, c4publish, catalog, checkops, plantuml, wikiops
 from wikicore.checkerlink import LocalChecker
 from wikicore.errors import run_op
@@ -376,7 +377,7 @@ class Acceptance(unittest.TestCase):
                  (diagram("' diagram: er; c4: e_0002", "entity Item {\n id : int\n}"), True),
                  (diagram("' diagram: state", "participant A"), False)]
         for source, valid in cases:
-            jobs, diags = plantuml.inspect({"r.md": source}, model, self.ctx.rules)
+            jobs, diags = diagrams.inspect({"r.md": source}, model, self.ctx.rules)
             self.assertEqual(not (diags or plantuml.validate(jobs, self.ctx.rules)), valid, source)
             if "https:" in source:
                 self.assertEqual(jobs, [])

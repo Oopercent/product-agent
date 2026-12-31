@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import test_checker as T
+from wikicore import materials
 from wikicore import checkops as K
 from wikicore.journal import personal_path
 from wikicore import secondopinion as S, taskops
@@ -272,7 +273,7 @@ class SecondOpinionTests(unittest.TestCase):
         self.assertIn("estimated_total_tokens", size)
         self.assertFalse(self.fake.calls)
         self.ctx.model = T.model_service()
-        with patch.object(K, "TEXT_LIMIT", 1):
+        with patch.object(materials, "TEXT_LIMIT", 1):
             self.assertEqual(T.code(self.call()), "limit_exceeded")
         self.assertFalse(self.fake.calls)
 
@@ -318,7 +319,7 @@ class SecondOpinionTests(unittest.TestCase):
                                        "Разрешаю")), "invalid_argument")
 
     def test_legacy_plan_review_readable(self):
-        from wikicore.journal import append
+        from wikicore.reviewlog import append
         st = parse_journal(self.ctx.journal_path)
         rid = "RV-20000101-001"
         append(self.ctx.journal_path, st, [

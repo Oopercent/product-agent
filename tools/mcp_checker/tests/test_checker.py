@@ -321,7 +321,7 @@ def run(tmp: Path):
           v["findings_count"]["model"] == 0 and v["model"] is None, json.dumps(v, ensure_ascii=False))
     check("v2 no passed_with_notes", r["data"]["lint"]["verdict"] in ("passed", "failed"))
     # Прежняя запись ingest с модельной частью читается как есть, отметки работают.
-    from wikicore.journal import append as jappend
+    from wikicore.reviewlog import append as jappend
     rid = "RV-20000101-001"
     jappend(cctx.journal_path, js, [
         {"type": "attempt", "event": "script_run", "scope": "ingest", "target_id": iid,
@@ -438,9 +438,11 @@ def run(tmp: Path):
 
 def budget_link_checks(root):
     from unittest.mock import patch
-    from wikicore.journal import (append, ingest_attempts_info, ingest_unknown_outcomes,
+    from wikicore.reviewlog import append
+    from wikicore.journal import (ingest_attempts_info, ingest_unknown_outcomes,
                                  ingest_budget_links)
-    from wikicore.ledger import append_records, parse_log, ingest_states, ingest_page_set
+    from wikicore.wikilog import append_records
+    from wikicore.ledger import parse_log, ingest_states, ingest_page_set
     make_vault(root)
     cc = K.CheckerCtx(root, RULES, model=None)
     old_sha, new_sha, other_sha = "1" * 64, sha256_file(root / "raw/a/spec.md"), "3" * 64
@@ -701,7 +703,7 @@ def cancellation_checker_checks(root):
     cc = K.CheckerCtx(unknown_root, RULES, model=model_service(), post=fake2)
     pc = Ctx(unknown_root, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(cc)))
     old, *_ = do_ingest(pc, unknown_root, "Определение клиента: 42.")
-    from wikicore.journal import append as jappend
+    from wikicore.reviewlog import append as jappend
     rid = "RV-20000101-001"
     jappend(cc.journal_path, parse_journal(cc.journal_path), [
         {"type": "attempt", "event": "script_run", "scope": "ingest", "target_id": old,

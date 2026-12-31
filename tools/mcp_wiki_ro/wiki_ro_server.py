@@ -24,7 +24,8 @@ if str(TOOLS) not in sys.path:
 def main(argv=None) -> None:
     import anyio
 
-    from wikicore.wikiro import WikiReader, serve_stdio
+    from wikicore.wikireader import WikiReader
+    from wikicore.wikiroserver import serve_stdio
     ap = argparse.ArgumentParser(prog="wiki_ro_server")
     from wikicore.config import runtime
     root = runtime()

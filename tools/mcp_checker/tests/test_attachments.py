@@ -60,11 +60,13 @@ def audit(event, args):
 
 sys.addaudithook(audit)
 
+from wikicore import wikilog
 from wikicore import catalog, checkops as K, wikiops as W, ledger, project_base  # noqa: E402
 from wikicore.attachments import AttachmentResolver, ATTACHMENT_LIMITATION  # noqa: E402
 from wikicore.errors import run_op  # noqa: E402
 from wikicore.fsutil import sha256_file  # noqa: E402
-from wikicore.journal import append, parse_journal  # noqa: E402
+from wikicore.reviewlog import append
+from wikicore.journal import parse_journal  # noqa: E402
 from wikicore.lintrules import Rules  # noqa: E402
 from wikicore.lintcheck import run_lint  # noqa: E402
 from wikicore.lintversion import LINT_REVISION  # noqa: E402
@@ -135,7 +137,7 @@ def tests():
     with patch("wikicore.attachments.os.walk", side_effect=PermissionError("test")):
         check("incomplete scan cannot claim unique", "не удалось проверить" in
               AttachmentResolver(root).resolve("seq_base.png", [])[1])
-    with patch("wikicore.attachments._is_link_or_junction", side_effect=lambda p: p.name == "seq_base.png"):
+    with patch("wikicore.attachments.is_link_or_junction", side_effect=lambda p: p.name == "seq_base.png"):
         check("junction target rejected", "junction" in
               AttachmentResolver(root).resolve("raw/a/seq_base.png", [])[1])
     check("relative without sources missing", "не найдено" in r.resolve("./seq_base.png", [])[1])
@@ -192,7 +194,7 @@ def integration(root):
          "review_id": "RV-20000101-001", "versions": old_versions, "result": "failed"},
         {"type": "verdict", "scope": "ingest", "target_id": iid, "review_id": "RV-20000101-001",
          "versions": old_versions, "verdict": "failed"}])
-    ledger.append_records(pc.log_path, pc.log_state(), [{"type": "ingest_stage", "ingest_id": iid,
+    wikilog.append_records(pc.log_path, pc.log_state(), [{"type": "ingest_stage", "ingest_id": iid,
         "stage": "lint_result", "pages_sha256": psha, "sources": ledger.source_versions(ing),
         "verdict": "failed", "review_id": "RV-20000101-001"}])
     status = run_op(W.ingest_status, pc, iid)

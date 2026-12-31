@@ -10,7 +10,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from wikicore.config import CODEX_PROTOCOL, ModelService, _abs_path, _model_common, load_yaml, model_url, provider_protocol
+from wikicore.config import (CODEX_PROTOCOL, ModelService, abs_path, load_yaml, model_common,
+                             model_url, provider_protocol)
 from wikicore.fsutil import atomic_create, atomic_replace, canonical_json, sha256_bytes
 from wikicore.paths import Vault, split_rel
 
@@ -127,7 +128,7 @@ def load_settings(path=None):
     allowed = {"schema_version", "provider_profile", "output", "batch_size", "min_questions", "max_questions",
                "short_min", "short_max", "requests_per_source_batch", "read_chars", "iteration", "tariff"}
     require(not set(raw) - allowed and raw.get("schema_version") == 1, "Неверная конфигурация аудита")
-    profile = Path(_abs_path(raw["provider_profile"], "provider_profile"))
+    profile = Path(abs_path(raw["provider_profile"], "provider_profile"))
     existing = load_yaml(profile)
     model_url(existing)
     from wikicore.config import select_checks, checks_problem
@@ -141,12 +142,12 @@ def load_settings(path=None):
         pass
     elif provider_protocol(existing, checker.get("provider")) == CODEX_PROTOCOL:
         # codex_cli: модель и усилие задаёт провайдер в servers.yaml, не CHECKER_MODEL.
-        service = ModelService(**_model_common(checker, "services.checker", existing))
+        service = ModelService(**model_common(checker, "services.checker", existing))
     elif model:
-        common = _model_common(checker, "services.checker", existing)
+        common = model_common(checker, "services.checker", existing)
         common["model"] = model
         service = ModelService(**common)
-    return Settings(root=Path(_abs_path(existing["storage"]["root"], "storage.root")), service=service,
+    return Settings(root=Path(abs_path(existing["storage"]["root"], "storage.root")), service=service,
                     profile_sha256=digest(existing), **{k: v for k, v in raw.items()
                     if k not in ("schema_version", "provider_profile")})
 

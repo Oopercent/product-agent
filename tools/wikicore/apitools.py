@@ -3,8 +3,10 @@ from collections import Counter
 import json
 import secrets
 
-from .modelcall import ModelReply, _http_chat, estimate_tokens
-from .wikiro import WikiReader, DESCRIPTIONS, OPERATIONS
+from .modelapi import http_chat
+from .modelreply import ModelReply, estimate_tokens
+from .wikireader import WikiReader
+from .wikiro import DESCRIPTIONS, OPERATIONS
 
 FIELDS = {"wiki_page_list": "kind status cursor", "wiki_page_read": "page range max_chars cursor",
           "wiki_page_search": "literal scope max_chars cursor",
@@ -75,7 +77,7 @@ def conversation(svc, messages, spec, post, schema):
         enabled = enabled and number < maximum
         if not enabled:
             history.append({"role": "user", "content": FINAL})
-        reply = _http_chat(svc, history.copy(), post=post, tools=TOOLS if enabled else None)
+        reply = http_chat(svc, history.copy(), post=post, tools=TOOLS if enabled else None)
         tokens.update(reply.usage)
         if reply.status == "received" and reader:
             for receipt in reader.receipts:

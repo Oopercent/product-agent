@@ -5,10 +5,17 @@ import os
 import time
 from pathlib import Path
 
-from .fsutil import atomic_create,canonical_json,file_lock,lock_path_for
+from .fsutil import atomic_create, canonical_json, file_lock, lock_path_for, sha256_bytes
 from .graphicsenrichment import PROMPT,parse_enrichments,check_enrichment,FIELDS
 from .graphicsdiagnostics import safe_error,repetition_score
 from .modelhttp import chat_endpoint,not_sent_errors,post_chat
+from .conversionconfig import CODEX_BATCH_TIMEOUT
+from .graphicsprovider import (CODEX_PROTOCOL, build_messages, codex_service, graphics_profile,
+                               output_schema)
+
+DIAG_KEYS = ("stage", "error_type", "thread_id", "tool_mode", "exit_code", "duration_seconds", "events",
+             "item_types", "unexpected_items", "warning_texts", "last_message_file",
+             "content_chars", "text_source", "error_events", "error_event_kind")
 
 
 def check_batch(raw,items,options):
@@ -32,7 +39,6 @@ def request_batch(scope,items,model,*,options=None,post=None,runner=None,finder=
     if not 1 <= len(items) <= 3:
         raise ValueError('пачка графики: 1–3 изображения')
     if options.get('provider_protocol')=='codex_cli':
-        from .graphicsprovider import request_batch_codex
         return request_batch_codex(scope,items,model,options,runner=runner,finder=finder)
     base = options.get('base_url')
     if base is None:
@@ -65,7 +71,6 @@ def request_batch(scope,items,model,*,options=None,post=None,runner=None,finder=
                     'image_count':len(items),'sent':False}
         diag={'request_bytes':len(wire),'image_count':len(items),'http_status':None,
               'response_seconds':None,'error_body':None}
-        from .fsutil import sha256_bytes
         atomic_create(intent,canonical_json({'model':model,'prompt_sha256':sha256_bytes(PROMPT.encode()),**diag}).encode())
         begin=time.perf_counter()
         try:
@@ -118,4 +123,97 @@ def request_batch(scope,items,model,*,options=None,post=None,runner=None,finder=
                             'raw_response_truncated':len(raw_text)>16384,
                             'usage':locals().get('usage')}
         atomic_create(result_file,canonical_json(result).encode())
+        return result
+
+
+def request_batch_codex(scope, items, model, options, *, runner=None, finder=None):
+    """Одна пачка через codex exec. Запись попытки — как у HTTP: intent.json до возможной
+    отправки, result.json после; готовый результат переиспользуется, намерение без
+    результата — unknown без повтора."""
+    from . import modelcodex as MC
+    messages = build_messages(items)
+    prepared = MC.prepare(messages, graphics_profile())
+    identity = prepared.identity()
+    from .graphicsattempts import current_request
+    with file_lock(lock_path_for(Path(scope), "request")):
+        folder = current_request(scope, options)
+        result_file, intent = folder / "result.json", folder / "intent.json"
+        if result_file.exists():
+            value = json.loads(result_file.read_text(encoding="utf-8"))
+            value["reused"] = True
+            return value
+        if intent.exists():
+            return {"status": "unknown", "reason": "прежняя отправка без результата; повтор запрещён"}
+        timeout = options.get("timeout_seconds", CODEX_BATCH_TIMEOUT)
+        svc = codex_service(options, timeout)
+        cs = svc.provider.codex
+        if model != cs.model:
+            raise ValueError("модель пачки не совпадает с моделью провайдера codex_cli")
+        exe = (finder or MC.find_codex)(cs)
+        if not exe:
+            return {"status": "disabled", "reason": "Codex CLI не найден", "sent": False}
+        if not (Path(cs.codex_home) / "auth.json").is_file():
+            return {"status": "disabled", "reason": "нет входа Codex в отдельной папке настроек",
+                    "sent": False}
+        images = [item["data"] for item in items]
+        if any(MC.image_suffix(b) is None for b in images):
+            return {"status": "not_processed", "reason": "формат изображения не распознан",
+                    "sent": False, "usage": None}
+        request_bytes = (len(prepared.instruction.encode()) + len(prepared.package.encode())
+                         + sum(map(len, images)))
+        limit = options.get("max_request_bytes", 8 * 1024 * 1024)
+        if request_bytes > limit:
+            return {"status": "request_too_large", "request_bytes": request_bytes,
+                    "limit_bytes": limit, "image_count": len(items), "sent": False}
+        size = MC.estimate(svc, messages)
+        if size["over_limit"]:
+            return {"status": "request_too_large", "reason": size["over_limit"],
+                    "request_bytes": request_bytes, "image_count": len(items), "sent": False}
+        diag = {**identity, "provider_protocol": CODEX_PROTOCOL, "request_bytes": request_bytes,
+                "image_count": len(items), "http_status": None, "response_seconds": None,
+                "error_body": None, "reasoning_effort": cs.reasoning_effort,
+                "timeout_seconds": timeout}
+        folder.mkdir(parents=True, exist_ok=True)
+        atomic_create(intent, canonical_json({"model": model,
+                                              "prompt_sha256": sha256_bytes(PROMPT.encode()),
+                                              **diag}).encode())
+        begin = time.perf_counter()
+        try:
+            reply = MC.chat(svc, messages, output_schema=output_schema([i["id"] for i in items]),
+                            profile=graphics_profile(), images=images, runner=runner,
+                            finder=lambda _cs: exe)
+        except Exception as exc:  # сбой адаптера после записи намерения: исход неизвестен
+            diag["response_seconds"] = time.perf_counter() - begin
+            diag["error_text"] = safe_error(type(exc).__name__ + ": " + str(exc))
+            result = {"status": "unknown", "reason": type(exc).__name__, "diagnostics": diag,
+                      "usage": None}
+            atomic_create(result_file, canonical_json(result).encode())
+            return result
+        diag["response_seconds"] = time.perf_counter() - begin
+        diag["codex"] = {k: reply.diagnostics[k] for k in DIAG_KEYS if k in reply.diagnostics}
+        if reply.status in ("not_sent", "error"):
+            diag["error_text"] = safe_error(reply.detail or reply.status)
+            result = {"status": "not_processed", "reason": reply.detail, "diagnostics": diag,
+                      "usage": None, "sent": reply.status != "not_sent"}
+        elif reply.status != "received":
+            diag["error_text"] = safe_error(reply.detail or reply.status)
+            result = {"status": "unknown", "reason": reply.detail, "diagnostics": diag,
+                      "usage": None}
+        elif reply.text is None:
+            result = {"status": "parse_error", "processing_outcome": "processed_not_accepted",
+                      "reason": safe_error(reply.detail or "нет ответа модели", 2000),
+                      "diagnostics": diag, "raw_response": "", "raw_response_truncated": False,
+                      "usage": None}
+        else:
+            try:
+                entries, checks = check_batch(reply.text, items, options)
+                result = {"status": "completed", "model": model, "usage": None,
+                          "checks": checks, "descriptions": entries, "diagnostics": diag}
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                result = {"status": "parse_error", "processing_outcome": "processed_not_accepted",
+                          "reason": safe_error(type(exc).__name__ + ": " + str(exc), 2000),
+                          "diagnostics": diag, "raw_response": safe_error(reply.text, 16384),
+                          "raw_response_truncated": len(reply.text) > 16384, "usage": None}
+        result["usage"] = reply.usage or None
+        atomic_create(result_file, canonical_json(result).encode())
         return result

@@ -387,7 +387,7 @@ def strict_output_schema(schema: dict) -> dict:
 def estimate(svc, messages: list[dict], profile=ISOLATED) -> dict:
     """Проверка размера до запуска: потолок материалов и вместимость всего запроса
     с резервом ответа в эффективное окно."""
-    from .modelcall import estimate_tokens
+    from .modelreply import estimate_tokens
     cs = svc.provider.codex
     prepared = prepare(messages, profile)
     materials = estimate_tokens(prepared.package)
@@ -699,7 +699,7 @@ def chat(svc, messages: list[dict], *, output_schema: dict | None = None,
          images: tuple[bytes, ...] | list[bytes] = ()):
     """images — байты изображений PNG/JPEG/GIF/WebP, прикрепляемых к запросу по порядку
     (описание графики). Файлы пишутся во временную папку попытки вне рабочей."""
-    from .modelcall import ModelReply
+    from .modelreply import ModelReply
     cs = svc.provider.codex
     profile = profile or ISOLATED
     runner = runner or run_process

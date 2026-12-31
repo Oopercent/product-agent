@@ -37,7 +37,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertNotIn("SECRET", json.dumps(reply.diagnostics))
 
     def test_prompt_contract(self):
-        from wikicore.modelcall import request_body
+        from wikicore.modelapi import request_body
         self.assertNotIn("response_format", request_body(T.model_service(), []))
         self.assertFalse(hasattr(K, "LINT_SYSTEM"))
         self.assertFalse(hasattr(K, "ingest_model_retry"))

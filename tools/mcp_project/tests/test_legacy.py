@@ -2,6 +2,7 @@
 import json
 import tempfile
 from pathlib import Path
+from wikicore import wikilog
 from wikicore import taskmodel, ledger, graphicsblocks
 from wikicore.fsutil import sha256_bytes
 from wikicore.web_record_store import SOURCES_BLOCK_RE
@@ -17,9 +18,9 @@ assert "product-agent:server" in mixed.text and mixed.plan_sha256 == card.plan_s
 
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "log.md"
-    ledger.append_records(path, ledger.LogState(), [{"type": "first"}])
+    wikilog.append_records(path, ledger.LogState(), [{"type": "first"}])
     path.write_bytes(path.read_bytes().replace(b"product-agent-record", b"wikillm-record"))
-    ledger.append_records(path, ledger.parse_log(path), [{"type": "second"}])
+    wikilog.append_records(path, ledger.parse_log(path), [{"type": "second"}])
     parsed = ledger.parse_log(path)
     assert parsed.ok and len(parsed.records) == 2
 

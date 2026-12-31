@@ -529,7 +529,7 @@ class SourceUpdateTests(SourceFixture):
         self.put(self.old, "Правка\n")
         iid = self.begin([self.old])
         self.ok(self.review(iid))
-        from wikicore.ledger import write_sources
+        from wikicore.wikilog import write_sources
         fake = self.fake
 
         def race(*args, **kwargs):

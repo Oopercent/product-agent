@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from .errors import OpError
@@ -48,7 +49,6 @@ def save_state(root, relative_path, state):
 
 def attach_pair_sources(root, sources):
     """Фиксируем связь с публикацией в журнале ingest, не доверяя заголовку md."""
-    from .removal import portable_header
     from .paths import Vault
     vault = Vault(root)
     cache = {}
@@ -155,6 +155,20 @@ def pair_status(root, relative_path, original_sha):
     if not outputs or any(not vault.resolve_vault_rel(p, [vault.raw]).is_file() for p in outputs):
         return {"conversion_status": "required", "reason": "файл пары отсутствует"}
     return {"conversion_status": "ready", "converted_sources": outputs}
+
+
+def portable_header(data, original, digest=None):
+    lines = data[:16384].splitlines()
+    if not lines or lines[0] != b"---" or b"---" not in lines[1:]:
+        return False
+    header = lines[1:lines.index(b"---", 1)]
+    try:
+        return (any(line.startswith(b"original_file: ") and json.loads(line[15:]) == original
+                    for line in header) and
+                any(re.fullmatch(rb"original_sha256: [0-9a-f]{64}", line)
+                    and (not digest or line.endswith(digest.encode())) for line in header))
+    except ValueError:
+        return False
 
 
 def provenance_header(relative_path, original_sha):

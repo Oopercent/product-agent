@@ -7,7 +7,7 @@ import uuid
 from .errors import OpError
 from .fsutil import atomic_replace
 from .ledger import file_sha_or_none, parse_log
-from .paths import _is_link_or_junction
+from .paths import is_link_or_junction
 
 VIEW = re.compile(r"c4/(?:landscape(?:-asis)?|(?:ctx|cnt)-e_[0-9]{4})\.puml")
 
@@ -27,7 +27,7 @@ def checked(wiki, name):
     if name not in ("graph.json", "index.md") and not VIEW.fullmatch(name):
         raise OpError("operation_incomplete", "неверный путь в манифесте каталога", name)
     path = wiki / name
-    if _is_link_or_junction(path) or _is_link_or_junction(path.parent):
+    if is_link_or_junction(path) or is_link_or_junction(path.parent):
         raise OpError("path_forbidden", "ссылка в пути каталога", name)
     return path
 
@@ -121,4 +121,3 @@ def changes(before, after, pages, graph_pages):
     report["replacements"] = [{"before": p["name"], "after": p["superseded_by"]} for p in graph_pages
                               if p["name"] in removed and p["superseded_by"] in successors]
     return report
-

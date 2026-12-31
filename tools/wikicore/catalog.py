@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .attachments import AttachmentResolver
-from . import c4model, c4views, plantuml
+from . import c4model, c4views, diagrams
 from .fsutil import sha256_bytes
 from .errors import OpError
 from .ledger import file_sha_or_none
@@ -168,7 +168,7 @@ def build(wiki: Path, rules: Rules) -> Build:
         for ref in page.views if page else ():
             if ref.target not in views:
                 diags.append(c4model.issue(name, ref.line, "нет вида в поколении: " + ref.target))
-    jobs, issues = plantuml.inspect(texts, model, rules)
+    jobs, issues = diagrams.inspect(texts, model, rules)
     diags.extend(issues)
     jobs.extend((name, 1, "view", data.decode()) for name, data in views.items())
     graph = {"schema_version": GRAPH_SCHEMA_VERSION, "pages": g_pages,

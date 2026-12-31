@@ -31,13 +31,14 @@ from contextlib import ExitStack
 from . import paidretry
 
 import json
-import os
 import re
 from pathlib import Path
 
 from .errors import OpError
+from .materials import CODE_MAX_FILES
 from .fsutil import sha256_bytes
-from .journal import append, review_records
+from .reviewlog import append, new_review_id, outcome_record
+from .journal import review_records
 
 SCOPE = "consult"
 TEMPLATE_VERSION = "consult/1"
@@ -49,14 +50,6 @@ MAX_ANSWER_CHARS = 200_000
 BASES = ("материал", "wiki", "знания модели", "вывод")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 RID_RE = re.compile(r"^RV-(?:\d{8}-\d{3,}|\d{6}-\d{3,}(?:-[a-z0-9]{4})?)$")
-
-# Белый список кода: корни (относительно корня агента) и допустимые файлы.
-CODE_ROOTS = ("tools", "config", "AGENTS.md", "CLAUDE.md",
-              ".claude/skills")
-CODE_SUFFIXES = (".py", ".md", ".yaml", ".yml", ".json", ".toml", ".txt")
-CODE_MAX_FILE_BYTES = 1_000_000
-CODE_MAX_FILES = 400
-CODE_SKIP_DIRS = ("__pycache__", ".pytest_cache", ".mypy_cache", ".git", "node_modules")
 
 CONSULT_SCHEMA = {
     "type": "object", "required": ["answer", "claims", "open_questions", "limitations"],
@@ -99,109 +92,6 @@ SYSTEM_WIKI = (
 
 
 # код
-
-def _code_roots(root: Path) -> list[Path]:
-    return [root / r for r in CODE_ROOTS if (root / r).resolve() == root / r]
-
-
-def _within(p: Path, roots: list[Path]) -> bool:
-    return any(p == r or r in p.parents for r in roots)
-
-
-def _allowed_file(p: Path) -> bool:
-    return p.suffix.lower() in CODE_SUFFIXES
-
-
-def _skip_dir(name: str) -> bool:
-    return name in CODE_SKIP_DIRS or name.startswith(".venv") or (
-        name.startswith(".") and name not in (".claude", "skills"))
-
-
-def resolve_code(root: Path, ref: str, *, text: bool = True) -> dict:
-    """Файл или папка кода из белого списка: {sha256, text, limitations, complete, files}.
-
-    Путь проверяется по фактическому расположению (ссылки и точки повторной обработки
-    Windows раскрываются resolve): вне белого списка — path_forbidden."""
-    from .config import required_path
-    root = required_path("AGENT_ROOT", directory=True)
-    if not isinstance(ref, str) or not ref.strip():
-        raise OpError("invalid_argument", "code: ref — относительный путь", ref)
-    if Path(ref.strip()).anchor or ":" in ref:
-        raise OpError("path_forbidden", "code: требуется относительный путь", ref)
-    rel = ref.strip().replace("\\", "/").strip("/")
-    if Path(rel).is_absolute() or rel.startswith("..") or "/../" in f"/{rel}/":
-        raise OpError("invalid_argument", "code: ref — относительный путь внутри папки агента", ref)
-    roots = _code_roots(root)
-    p = (root / rel).resolve()
-    if not _within(p, roots):
-        raise OpError("path_forbidden", "code: путь вне разрешённого кода базы ("
-                      + ", ".join(CODE_ROOTS) + ")", ref)
-    if any(_skip_dir(part) for part in Path(rel).parts if part not in (".claude",)):
-        raise OpError("path_forbidden", "code: служебная папка (окружение, кэш)", ref)
-    base_r = root.resolve()
-    if p.is_file():
-        if not _allowed_file(p):
-            raise OpError("path_forbidden", "code: допустимы файлы "
-                          + ", ".join(CODE_SUFFIXES), ref)
-        data = p.read_bytes()
-        if len(data) > CODE_MAX_FILE_BYTES:
-            raise OpError("limit_exceeded", f"code: файл больше {CODE_MAX_FILE_BYTES} байт", ref)
-        out = {"sha256": sha256_bytes(data), "text": None, "limitations": [], "complete": True,
-               "files": [{"path": rel, "sha256": sha256_bytes(data)}]}
-        if text:
-            try:
-                out["text"] = data.decode("utf-8")
-            except UnicodeDecodeError:
-                out.update(complete=False, limitations=["файл не в UTF-8"])
-        return out
-    if not p.is_dir():
-        raise OpError("not_found", "code: файл или папка не найдены", ref)
-    files, skipped, parts = [], 0, []
-    for dirpath, dirnames, filenames in os.walk(p, followlinks=False):
-        d = Path(dirpath)
-        dirnames[:] = sorted(n for n in dirnames if not _skip_dir(n)
-                             and _within((d / n).resolve(), roots))
-        for name in sorted(filenames):
-            f = d / name
-            fr = f.resolve()
-            if not _allowed_file(f) or not _within(fr, roots):
-                skipped += 1
-                continue
-            try:
-                size = f.stat().st_size
-            except OSError:
-                skipped += 1
-                continue
-            if size > CODE_MAX_FILE_BYTES:
-                skipped += 1
-                continue
-            files.append(f)
-            if len(files) > CODE_MAX_FILES:
-                raise OpError("limit_exceeded", f"code: в папке больше {CODE_MAX_FILES} файлов; "
-                              "укажите папку уже", ref)
-    if not files:
-        raise OpError("not_found", "code: в папке нет допустимых файлов", ref)
-    out = {"text": None, "limitations": [], "complete": True, "files": []}
-    for f in files:
-        data = f.read_bytes()
-        frel = f.resolve().relative_to(base_r).as_posix() if _within(
-            f.resolve(), [base_r]) else f.name
-        sha = sha256_bytes(data)
-        out["files"].append({"path": frel, "sha256": sha})
-        if text:
-            try:
-                parts.append(f"=== {frel} ===\n{data.decode('utf-8')}")
-            except UnicodeDecodeError:
-                out["limitations"].append(f"{frel}: файл не в UTF-8, не включён")
-    manifest = "".join(f"{x['path']}\t{x['sha256']}\n" for x in out["files"])
-    out["sha256"] = sha256_bytes(manifest.encode("utf-8"))
-    if skipped:
-        out["limitations"].append(f"пропущено файлов вне белого списка или больше "
-                                  f"{CODE_MAX_FILE_BYTES} байт: {skipped}")
-    if text:
-        out["text"] = "\n\n".join(parts)
-    return out
-
 
 # аргументы
 
@@ -332,7 +222,7 @@ def _semantic_error(obj: dict) -> str | None:
 
 
 def _claims(obj: dict, ids: dict, reads: list[dict]) -> list[dict]:
-    from .secondopinion import _norm, _read_match
+    from .secondopinion import norm, read_match
     out = []
     for c in obj["claims"]:
         mid = c.get("material") or ""
@@ -341,10 +231,10 @@ def _claims(obj: dict, ids: dict, reads: list[dict]) -> list[dict]:
         read = None
         if not excerpt.strip():
             check = "not_given"
-        elif m is not None and m.get("text") and _norm(excerpt) in _norm(m["text"]):
+        elif m is not None and m.get("text") and norm(excerpt) in norm(m["text"]):
             check = "found"
         else:
-            read = _read_match(mid, m if m and m.get("kind") == "wiki_page" else None,
+            read = read_match(mid, m if m and m.get("kind") == "wiki_page" else None,
                                excerpt, reads) if reads else None
             check = "found_in_read" if read else "not_found"
         item = {"claim_id": f"U{len(out) + 1}", "statement": c["statement"],
@@ -387,7 +277,7 @@ def consult_enabled(ctx) -> bool:
 def codex_consult(res, ctx, task_id: str, question: str, materials: list | None,
                   owner_statement: str, follow_up_of: str | None = None,
                    retry_receipt=None, retry_owner_statement=None):
-    from .checkops import TEXT_LIMIT, _new_review_id, _outcome_record
+    from .materials import TEXT_LIMIT
     from .modelcall import chat, estimate_request_tokens, parse_json_diagnostic
     from .reviewschema import review_schema_error
     from .secondopinion import plan_request
@@ -444,7 +334,7 @@ def codex_consult(res, ctx, task_id: str, question: str, materials: list | None,
             _resolve_all(ctx.root, task_id, [{**m, "expected_sha256": r["sha256"]}
                                              for m, r in zip(materials, resolved)], text=False)
             retry = paidretry.direct_retry(ctx, st, SCOPE, task_id, retry_receipt, retry_owner_statement)
-            rid = _new_review_id(st)
+            rid = new_review_id(st)
             active.enter_context(paidretry.live_attempt(ctx, rid))
             append(ctx.journal_path, st, [{
                 "type": "attempt", "event": "model_send", "scope": SCOPE, "target_id": task_id,
@@ -487,7 +377,7 @@ def codex_consult(res, ctx, task_id: str, question: str, materials: list | None,
         with ctx.lock():
             st = ctx.journal()
             rid = res.data["review_id"] = paidretry.response_id(st, rid, wiki_record)
-            append(ctx.journal_path, st, [_outcome_record(SCOPE, task_id, rid, reply, obj)]
+            append(ctx.journal_path, st, [outcome_record(SCOPE, task_id, rid, reply, obj)]
                    + ([wiki_record] if wiki_record else []))
             if reply.status == "unknown":
                 res.done("исход и ответ")
@@ -509,8 +399,8 @@ def codex_consult(res, ctx, task_id: str, question: str, materials: list | None,
                 counts["excerpt_" + k] = sum(c["excerpt_check"] == k for c in claims)
             wiki_sum = None
             if wiki_record:
-                from .secondopinion import _wiki_summary
-                wiki_sum = _wiki_summary(wiki_record)
+                from .secondopinion import wiki_summary
+                wiki_sum = wiki_summary(wiki_record)
             rec = {"type": SCOPE, "review_id": rid, "scope": SCOPE, "target_id": task_id,
                    "kind": SCOPE, "status": status, "request": reply.status,
                    "question": question, "follow_up_of": follow_up_of, "materials": mats,

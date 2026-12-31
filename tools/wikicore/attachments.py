@@ -5,7 +5,7 @@ import os
 from pathlib import Path, PurePosixPath
 
 from .markdown import IMAGE_SUFFIXES
-from .paths import _is_link_or_junction, filename_key, mac_metadata
+from .paths import is_link_or_junction, filename_key, mac_metadata
 
 ATTACHMENT_LIMITATION = (
     "вложения: проверяется наличие и однозначность пути, содержимое изображений "
@@ -25,7 +25,7 @@ class AttachmentResolver:
             cur = self.raw
             for part in ("", *rel.parts):
                 cur = cur / part
-                if _is_link_or_junction(cur):
+                if is_link_or_junction(cur):
                     return False
             return path.resolve().is_relative_to(self.raw.resolve())
         except (ValueError, OSError, RuntimeError):

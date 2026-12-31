@@ -2,11 +2,10 @@
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
-import json
 import re
 from urllib.parse import unquote
 
-from .conversion import load_state
+from .conversion import load_state, portable_header
 from .fsutil import sha256_bytes
 from .ledger import ingest_states, parse_log
 from .paths import Vault
@@ -19,20 +18,6 @@ current = ContextVar("removal", default=None)
 class Snapshot:
     paths: Callable[[str], set[str]]
     read: Callable[[str], bytes | None]
-
-
-def portable_header(data, original, digest=None):
-    lines = data[:16384].splitlines()
-    if not lines or lines[0] != b"---" or b"---" not in lines[1:]:
-        return False
-    header = lines[1:lines.index(b"---", 1)]
-    try:
-        return (any(line.startswith(b"original_file: ") and json.loads(line[15:]) == original
-                    for line in header) and
-                any(re.fullmatch(rb"original_sha256: [0-9a-f]{64}", line)
-                    and (not digest or line.endswith(digest.encode())) for line in header))
-    except ValueError:
-        return False
 
 
 def recorded_pairs(root):

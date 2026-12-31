@@ -11,7 +11,7 @@ sys.path.insert(0, str(AGENT))
 import launch
 from wikicore.errors import run_op
 from wikicore.fsutil import sha256_file
-from wikicore.ledger import write_sources
+from wikicore.wikilog import write_sources
 from wikicore.lintcheck import run_lint
 from wikicore.paths import filename_key
 from wikicore.project_base import Ctx

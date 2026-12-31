@@ -11,9 +11,9 @@ from pathlib import Path
 
 from . import paidretry
 from .errors import OpError
-from .extract import extract, fmt_of
-from .fsutil import file_lock, local_date, lock_path_for
-from .journal import (JOURNAL_NAME, append, parse_journal,
+from .reviewlog import append, new_review_id
+from .fsutil import file_lock, lock_path_for
+from .journal import (JOURNAL_NAME, parse_journal, review_records,
                       review_summary, ingest_attempts_info, ingest_unknown_outcomes)
 from .ledger import (ingest_page_set, ingest_states, parse_log, require_ok, source_versions,
                      source_versions_current, ingest_verdict)
@@ -63,16 +63,6 @@ class CheckerCtx:
 
 # общее
 
-def _new_review_id(st) -> str:
-    from .identifiers import short_day, suffix
-    day = short_day(local_date())
-    pref = f"RV-{day}-"
-    ids = {r.get("review_id") for r in st.records
-           if str(r.get("review_id", "")).startswith(pref)}
-    counter = max((int(i.split("-")[2]) for i in ids if i.split("-")[2].isdigit()), default=0)
-    return f"{pref}{counter + 1:03d}{suffix()}"
-
-
 def _validated_ingest(ctx, ingest_id, expected_pages_sha256=None):
     log = parse_log(ctx.root / "wiki" / "log.md")
     require_ok(log)
@@ -88,21 +78,6 @@ def _validated_ingest(ctx, ingest_id, expected_pages_sha256=None):
         if actual != expected_pages_sha256:
             raise OpError("version_conflict", "набор страниц ingest изменился", {"pages_sha256": actual})
     return log, ing
-
-
-def _outcome_record(scope, target_id, rid, reply, obj) -> dict:
-    status = reply.status
-    rec = {"type": "attempt", "event": "model_outcome", "scope": scope,
-           "target_id": target_id, "review_id": rid, "status": status}
-    if reply.detail:
-        rec["detail"] = reply.detail[:300]
-    if reply.usage:
-        rec["usage"] = reply.usage
-    if reply.diagnostics:
-        rec["diagnostics"] = reply.diagnostics
-    if status == "received" and obj is None:
-        rec["parse"] = "failed"
-    return rec
 
 
 # lint
@@ -142,7 +117,7 @@ def ingest_lint_run(res, ctx: CheckerCtx, ingest_id: str, expected_pages_sha256:
                           "ingest; дополнительный запуск разрешает владелец (review_extend)", info)
         out = run_lint(ctx.root, ctx.rules, ingest_id=ingest_id,
                        expected_pages_sha256=expected_pages_sha256)
-        rid = _new_review_id(st)
+        rid = new_review_id(st)
         versions = {"pages_sha256": out.pages_sha256, "sources": source_versions(ing),
                     "lint_revision": LINT_REVISION, "catalog_sha256": (ing.prepared or {}).get("graph_sha256")}
         append(ctx.journal_path, st, [{
@@ -208,28 +183,10 @@ def wiki_lint_run(res, ctx: CheckerCtx, scope: str = "all"):
     with ctx.lock(), file_lock(lock_path_for(ctx.root, "wiki")):
         st = ctx.journal()
         out = run_lint(ctx.root, ctx.rules)
-        rid = _new_review_id(st)
+        rid = new_review_id(st)
         versions = {"wiki_pages_sha256": out.wiki_pages_sha256, "lint_revision": LINT_REVISION}
         _finalize(ctx, st, res, "wiki", "all", rid, versions, out, list(out.limitations),
                   {"status": "not_requested", "reason": "ручной lint — только скрипты"})
-
-
-TEXT_LIMIT = 400_000
-
-
-def _read_text(p: Path) -> tuple[str | None, list[str], bool]:
-    if fmt_of(p) is None:
-        return None, ["формат не поддерживается для пакета"], False
-    ex = extract(p, p.read_bytes(), full_tables=True)
-    lim = list(ex.issues) + list(ex.limitations)
-    if not ex.complete:
-        lim.append("извлечение неполное")
-    complete = ex.complete and not ex.limitations
-    if ex.format in ("md", "txt", "csv"):
-        # Проверки и модель видят один исходный текст, без заголовков сегментов
-        # и повторной нумерации. Это сохраняет строки, в том числе после 200-й.
-        return ex.search_text(), lim, complete
-    return "\n\n".join(f"[{s.location}]\n{s.text}" for s in ex.segments), lim, complete
 
 
 def _plan_current(res, ctx, summary):
@@ -519,3 +476,70 @@ def review_extend(res, ctx: CheckerCtx, scope: str, target_id: str, owner_statem
     if unk:
         res.warn("неизвестные исходы остаются учтёнными в счётчике: "
                  + ", ".join(u["review_id"] for u in unk))
+
+
+# список проверок задачи
+
+def _finding_counts(summary) -> dict:
+    from .secondopinion import finding_marks
+    assigned = finding_marks(summary)
+    ids = [f.get("finding_id") for f in summary["findings"]]
+    correct = sum(1 for i in ids if (assigned.get(i) or {}).get("mark") == "correct")
+    false = sum(1 for i in ids if (assigned.get(i) or {}).get("mark") == "false")
+    return {"findings": len(ids), "marked_correct": correct, "marked_false": false,
+            "unmarked": len(ids) - correct - false}
+
+
+def task_reviews(root: Path, st, task_id: str) -> list[dict]:
+    """Проверки задачи из журнала: вторые мнения, консультации, архивные записи, прежние
+    plan_review."""
+    from .secondopinion import SCOPE, material_current, opinion_status
+    from .consult import SCOPE as CONSULT_SCOPE, task_review_item
+    order, seen = [], set()
+    for r in st.records:
+        rid = r.get("review_id")
+        if rid and rid not in seen and r.get("target_id") == task_id and \
+                r.get("scope") in ("verify", SCOPE, CONSULT_SCOPE):
+            seen.add(rid)
+            order.append(rid)
+    out = []
+    for rid in order:
+        s = review_summary(st, rid)
+        recs = review_records(st, rid)
+        first = recs[0]
+        item = {"review_id": rid, "at": first.get("at"), **_finding_counts(s)}
+        if s["scope"] == CONSULT_SCOPE:
+            item.update(task_review_item(root, task_id, s, recs))
+        elif s["scope"] == SCOPE:
+            send = next((x for x in recs if x.get("event") == "model_send"), {})
+            opinion = next((x for x in reversed(recs) if x.get("type") == "opinion"), None)
+            item.update(kind=SCOPE, question=send.get("question"), status=opinion_status(s, opinion),
+                        verdict=None,
+                        materials=[{"kind": m.get("kind"), "ref": m.get("ref"),
+                                    "sha256": m.get("sha256"),
+                                    **material_current(root, task_id, m)}
+                                   for m in send.get("materials") or []])
+        else:
+            v = s["verdict_record"] or {}
+            mode = v.get("mode") or first.get("mode")
+            versions = s["versions"] or {}
+            if mode == "plan":
+                item["kind"] = "plan_review"
+                mats = [{"kind": "plan", "ref": task_id,
+                         "sha256": versions.get("plan_sha256")}]
+            else:
+                item["kind"] = "result_verify"
+                item["mode"] = mode
+                if v.get("question") or first.get("question"):
+                    item["question"] = v.get("question") or first.get("question")
+                mats = [{"kind": "result", "ref": task_id,
+                         "sha256": versions.get("content_sha256")}]
+            item["verdict"] = s["verdict"]
+            item["status"] = s["verdict"] or ("unknown" if s["model_request"] == "unknown"
+                                              else "no_verdict")
+            item["materials"] = [{**m, **material_current(root, task_id, m)} for m in mats]
+        cur = [m["current"] for m in item["materials"]]
+        item["materials_current"] = all(cur) if cur and None not in cur else (
+            False if False in cur else None)
+        out.append(item)
+    return out

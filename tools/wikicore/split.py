@@ -2,28 +2,24 @@
 from __future__ import annotations
 
 import json
-import re
 import zipfile
 from pathlib import Path
 
-from .web_record_store import ledger_lock, SHARED, DEFAULT_WEB_DIR, LEDGER_NAME
+from .web_record_store import DEFAULT_WEB_DIR, LEDGER_NAME, RECORD_REF_RE, SHARED, ledger_lock
 from .fsutil import atomic_replace, canonical_json, record_sha256
 from .journal import PERSONAL, TEAM, parse_single
 from .taskmodel import Card
-
-ID = re.compile(r"(?<![\w-])(?:(?:P-)?\d{8}-\d{6}-[a-f0-9]{6}|WEB-[A-Za-z0-9_-]+(?=#\d))\b")
-
 
 def references(path):
     if path.suffix.lower() in {".docx", ".xlsx", ".pptx", ".epub"} and zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as book:
             return {rid for name in book.namelist() if name.endswith((".xml", ".html", ".xhtml"))
-                    for rid in ID.findall(book.read(name).decode("utf-8", "ignore"))}
+                    for rid in RECORD_REF_RE.findall(book.read(name).decode("utf-8", "ignore"))}
     if path.suffix.lower() == ".pdf":
         import pymupdf
         with pymupdf.open(path) as doc:
-            return {rid for page in doc for rid in ID.findall(page.get_text())}
-    return set(ID.findall(path.read_bytes().decode("utf-8", "replace")))
+            return {rid for page in doc for rid in RECORD_REF_RE.findall(page.get_text())}
+    return set(RECORD_REF_RE.findall(path.read_bytes().decode("utf-8", "replace")))
 
 
 def basis(refs):

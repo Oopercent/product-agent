@@ -17,8 +17,9 @@ from .extract import SUPPORTED, extract, fmt_of
 from .fsutil import TMP_PREFIX, atomic_replace, canonical_json, local_date, pages_set_sha256, sha256_bytes, \
     sha256_file
 from .journal import ingest_attempts_info, ingest_unknown_outcomes, ingest_budget_links
-from .ledger import (append_records, file_sha_or_none, ingest_page_set, ingest_states,
-                     parse_sources, write_sources, source_identity, source_versions,
+from .wikilog import append_records, write_sources
+from .ledger import (file_sha_or_none, ingest_page_set, ingest_states,
+                     parse_sources, source_identity, source_versions,
                      source_versions_current, ingest_verdict, unresolved_ingest_writes)
 from .lines import MAX_NEW_TEXT_BYTES, apply_replacements, check_new_text, decode_utf8, \
     numbered, split_lines
@@ -27,7 +28,7 @@ from .lintcheck import body_lines_with, decision_pins_path
 from .lintversion import LINT_REVISION, current_lint
 from .markdown import PAGE_RE, SLUG_RE, PageFormatError, as_list, page_kind, parse_page, \
     split_frontmatter
-from .paths import _is_link_or_junction, filename_key, mac_metadata
+from .paths import is_link_or_junction, filename_key, mac_metadata
 from .project_base import READ_LIMIT_CHARS, Ctx, make_cursor, read_cursor, reconcile_dangling, \
     version_of, write_page
 
@@ -37,7 +38,7 @@ LIST_PAGE = 200
 SEARCH_PAGE = 50
 
 
-def _sha_arg(v, where: str) -> str:
+def sha_arg(v, where: str) -> str:
     if not isinstance(v, str) or len(v) != 64 or any(c not in "0123456789abcdef" for c in v):
         raise OpError("invalid_argument", f"{where}: ожидался SHA-256 (64 строчные hex-цифры)")
     return v
@@ -92,7 +93,7 @@ def source_scan(res, ctx: Ctx, paths=None, recursive=True):
             if mac_metadata(e.name):
                 continue
             p = Path(e.path)
-            if _is_link_or_junction(p):
+            if is_link_or_junction(p):
                 complete = False
                 issues.append(f"{ctx.vault.rel(p)}: ссылка или junction пропущены")
                 continue
@@ -201,7 +202,7 @@ def _scan_out(res, scopes, complete, items, issues, entries, root=None):
 
 
 def source_read(res, ctx: Ctx, path, expected_sha256, location=None, cursor=None):
-    _sha_arg(expected_sha256, "expected_sha256")
+    sha_arg(expected_sha256, "expected_sha256")
     allowed = [ctx.vault.raw, ctx.vault.decisions, ctx.vault.incoming]
     p = ctx.vault.resolve_vault_rel(path, allowed, must_exist=True)
     if not p.is_file():
@@ -253,7 +254,7 @@ def source_read(res, ctx: Ctx, path, expected_sha256, location=None, cursor=None
 
 
 def source_relink(res, ctx: Ctx, old_path, new_path, expected_sha256, choices=None):
-    _sha_arg(expected_sha256, "expected_sha256")
+    sha_arg(expected_sha256, "expected_sha256")
     res.plan("сверка путей и хэша", "реестр источников", "ссылки страниц", "каталог")
     plantuml.preflight(ctx)
     with ctx.wiki_lock():
@@ -347,7 +348,7 @@ def source_relink(res, ctx: Ctx, old_path, new_path, expected_sha256, choices=No
                 rec["body_lines"] = body_lines
             affected.append(rec)
         res.done("ссылки страниц")
-        _rebuild_catalog(ctx, st, res, reason="source_relink")
+        rebuild_catalog(ctx, st, res, reason="source_relink")
         res.done("каталог")
     res.data.update({"old_path": old_rel, "new_path": new_rel, "sha256": sha,
                      "affected": affected, "pending": skipped})
@@ -366,7 +367,7 @@ def _publish_catalog(ctx, st, b, reason):
     return c4publish.publish(ctx.wiki, b, record)
 
 
-def _rebuild_catalog(ctx: Ctx, st, res, reason: str, *, ingest=False) -> dict:
+def rebuild_catalog(ctx: Ctx, st, res, reason: str, *, ingest=False) -> dict:
     c4publish.recover(ctx.wiki)
     try:
         b = catalog.build(ctx.wiki, ctx.rules)
@@ -398,7 +399,7 @@ def wiki_catalog_rebuild(res, ctx: Ctx):
         plantuml.preflight(ctx)
         st = ctx.log_state()
         reconcile_dangling(ctx, st, res)
-        out = _rebuild_catalog(ctx, st, res, reason="manual")
+        out = rebuild_catalog(ctx, st, res, reason="manual")
     out.pop("build")
     res.done("сборка graph.json и index.md")
     res.data.update(out)
@@ -525,7 +526,7 @@ def _check_ingest_source(ctx: Ctx, i, s) -> dict:
     """Один источник ingest: формат, ожидаемая версия и извлекаемый текст."""
     if not isinstance(s, dict) or set(s) != {"path", "expected_sha256"}:
         raise OpError("invalid_argument", f"sources[{i}]: ровно поля path, expected_sha256")
-    _sha_arg(s["expected_sha256"], f"sources[{i}].expected_sha256")
+    sha_arg(s["expected_sha256"], f"sources[{i}].expected_sha256")
     p, rel = _source_path(ctx, s["path"])
     fmt = fmt_of(p)
     if fmt is None:
@@ -943,7 +944,7 @@ def ingest_finish(res, ctx: Ctx, ingest_id):
             return
         _check_finish_inputs(res, ctx, st, ing)
         ing, pairs, psha = _finish_page_set(res, ctx, st, ingest_id)
-        cat = _rebuild_catalog(ctx, st, res, reason=f"ingest {ingest_id}", ingest=True)
+        cat = rebuild_catalog(ctx, st, res, reason=f"ingest {ingest_id}", ingest=True)
         model = cat["build"].graph["model"]
         baseline = next((r["model_baseline"] for r in st.records if r.get("ingest_id") == ingest_id
                          and "model_baseline" in r), {})
@@ -991,7 +992,7 @@ def ingest_finish(res, ctx: Ctx, ingest_id):
         if cat["staged"]:
             # A different ingest can write another endpoint while the checker runs.
             built = cat["build"]
-            if _existing_stems(ctx) != {name[:-3] for name in built.page_sha} or any(
+            if existing_stems(ctx) != {name[:-3] for name in built.page_sha} or any(
                     file_sha_or_none(ctx.wiki / n) != digest for n, digest in built.page_sha.items()):
                 raise OpError("version_conflict", "страницы модели изменились во время lint")
             c4publish.recover(ctx.wiki)
@@ -1346,7 +1347,7 @@ def _check_context(st, context) -> dict:
                        {"page", "expected_sha256", "content"}):
         raise OpError("invalid_argument", "change: page, expected_sha256 и ровно одно из "
                       "replacements/content")
-    _sha_arg(ch["expected_sha256"], "review_correction.change.expected_sha256")
+    sha_arg(ch["expected_sha256"], "review_correction.change.expected_sha256")
     if len(rc["basis"]) > 2000 or len(canonical_json(ch).encode("utf-8")) > 2 * MAX_NEW_TEXT_BYTES:
         raise OpError("limit_exceeded", "review_correction: превышен размер basis/change")
     return {"review_correction": {"basis": rc["basis"], "change": dict(ch)}}
@@ -1404,7 +1405,7 @@ def _validate_new(ctx: Ctx, name: str, text: str, existing: set[str]):
     return page
 
 
-def _existing_stems(ctx: Ctx) -> set[str]:
+def existing_stems(ctx: Ctx) -> set[str]:
     return {n[:-3] for n in catalog.list_wiki_files(ctx.wiki)
             if n.endswith(".md") and n not in ctx.rules.service_files}
 
@@ -1417,7 +1418,7 @@ def _after_correction(ctx: Ctx, st, res, receipt: dict, ctxrec: dict):
                                        "change_sha256": rc["change_sha256"]}],
                    heading=f"исправление {receipt['page']}")
     res.done("запись в log")
-    _rebuild_catalog(ctx, st, res, reason="review_correction")
+    rebuild_catalog(ctx, st, res, reason="review_correction")
     res.done("каталог, graph, index")
 
 
@@ -1486,7 +1487,7 @@ def wiki_page_create(res, ctx: Ctx, ingest_id, kind, slug, content):
             if num > 9999:
                 raise OpError("limit_exceeded", "номера страниц исчерпаны")
             name = f"{kind}-{num:04d}-{slug}.md"
-        stems = _existing_stems(ctx) | {name[:-3]}
+        stems = existing_stems(ctx) | {name[:-3]}
         _validate_new(ctx, name, content, stems)
         res.done("проверка формы")
         receipt = write_page(ctx, res, st, name, None, content.encode("utf-8"), cx)
@@ -1495,7 +1496,7 @@ def wiki_page_create(res, ctx: Ctx, ingest_id, kind, slug, content):
 
 
 def _load_for_write(ctx: Ctx, page, expected_sha256) -> tuple[str, Path, bytes]:
-    _sha_arg(expected_sha256, "expected_sha256")
+    sha_arg(expected_sha256, "expected_sha256")
     name = ctx.page_name(page)
     p = ctx.page_path(name, must_exist=True)
     data = p.read_bytes()
@@ -1538,7 +1539,7 @@ def _write_existing(res, ctx: Ctx, page, expected_sha256, context, make_text):
             res.data.update({"page": f"wiki/{name}", "sha256": sha256_bytes(data),
                              "unchanged": True, "reviewed": True})
             return
-        _validate_new(ctx, name, new_text, _existing_stems(ctx))
+        _validate_new(ctx, name, new_text, existing_stems(ctx))
         if "review_correction" in cx:
             _check_correction(ctx, cx["review_correction"], name, data, new_text)
         res.done("проверка формы")
@@ -1614,7 +1615,7 @@ def wiki_page_correct_batch(res, ctx: Ctx, basis, changes):
                         raise OpError("invalid_argument", "change.content: ожидалась строка")
                 if new_text == old_text:
                     raise OpError("invalid_argument", "новый текст совпадает с текущим", name)
-                _validate_new(ctx, name, new_text, _existing_stems(ctx))
+                _validate_new(ctx, name, new_text, existing_stems(ctx))
                 _check_correction(ctx, rc, name, data, new_text)
             except OpError as e:
                 raise OpError(e.code, f"changes[{i}]: {e.message}; ничего не записано",
@@ -1637,12 +1638,12 @@ def wiki_page_correct_batch(res, ctx: Ctx, basis, changes):
             res.data.update({"written": written,
                              "not_written": [f"wiki/{n}" for n, *_ in prepared[len(written):]]})
             if written:
-                _rebuild_catalog(ctx, st, res, reason="review_correction")
+                rebuild_catalog(ctx, st, res, reason="review_correction")
             raise OpError("operation_incomplete", "пакет записан частично; см. written/"
                           "not_written; повторять записанные правки нельзя", e.as_dict()) from None
         res.done("запись страниц")
         res.done("запись в log")
-        _rebuild_catalog(ctx, st, res, reason="review_correction")
+        rebuild_catalog(ctx, st, res, reason="review_correction")
         res.done("каталог, graph, index")
     res.data.update({"written": written, "pages": len(written)})
     _correction_lint(ctx, res)
@@ -1708,7 +1709,7 @@ def source_remove(res, ctx, path, changes=None, owner_statement=None, choices=No
         for name, item in updates.items():
             _load_for_write(ctx, name, item["expected_sha256"])
             text = item["content"]
-            page = _validate_new(ctx, name, text, _existing_stems(ctx) - targets)
+            page = _validate_new(ctx, name, text, existing_stems(ctx) - targets)
             if removed.intersection(as_list(page.meta.get("sources"))) or any(t in text for t in targets | removed):
                 raise OpError("invalid_content", "Осталась ссылка на удаляемое знание", name)
         for name in deleted | set(updates):
@@ -1742,6 +1743,6 @@ def source_remove(res, ctx, path, changes=None, owner_statement=None, choices=No
         for rel in registered:
             del entries[rel]
         write_sources(ctx.sources_path, entries)
-        _rebuild_catalog(ctx, st, res, "удаление знаний")
+        rebuild_catalog(ctx, st, res, "удаление знаний")
         res.data["preview"] = False
         res.done("обновление страниц и каталога")

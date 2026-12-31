@@ -130,11 +130,11 @@ def extract_links(text):
 
 
 def validate_bundle(directory, expected_ids=None):
-    from .paths import _is_link_or_junction, mac_metadata
+    from .paths import is_link_or_junction, mac_metadata
     directory = Path(directory).resolve()
     documents = {}
     for p in directory.rglob('*'):
-        if _is_link_or_junction(p):
+        if is_link_or_junction(p):
             raise ValueError('Ссылка в папке EPUB запрещена')
         if not mac_metadata(p.name) and p.suffix.lower() in ('.md', '.html', '.xhtml') and p.is_file():
             documents[p.resolve()] = p.read_text(encoding='utf-8')

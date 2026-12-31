@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import result_fixture as fixture
 import test_checker
+from wikicore import reviewlog
 from wikicore import checkops, consult, journal, modelcall, secondopinion
 from wikicore.config import CodexSettings, ModelService, Provider
 from wikicore.errors import run_op
@@ -62,7 +63,7 @@ class RetryTests(unittest.TestCase):
 
     def intent(self, scope, rid):
         with self.ctx.lock():
-            journal.append(self.ctx.journal_path, self.ctx.journal(), [
+            reviewlog.append(self.ctx.journal_path, self.ctx.journal(), [
                 dict(type="attempt", event="model_send", scope=scope, target_id=self.tid,
                      review_id=rid)])
 
@@ -77,7 +78,7 @@ class RetryTests(unittest.TestCase):
                 self.prefix = private.read_bytes()
                 self.original = journal.parse_single(private).records[-1]["review_id"]
                 path.parent.mkdir(parents=True, exist_ok=True)
-                journal.append(path, journal.parse_single(path), [
+                reviewlog.append(path, journal.parse_single(path), [
                     dict(type="attempt", event="script_run", scope="wiki",
                          review_id=self.original, target_id="wiki")])
                 self.shared = path.read_bytes()
@@ -196,7 +197,7 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(old["status"], "unknown")
         self.assertNotIn("retry_receipt", old)
         with self.ctx.lock():
-            journal.append(self.ctx.journal_path, self.ctx.journal(), [
+            reviewlog.append(self.ctx.journal_path, self.ctx.journal(), [
                 dict(type="attempt", event="extension", scope="verify", target_id=self.tid)])
         self.assertEqual(journal.unknown_outcomes(self.ctx.journal(), "verify", self.tid), [])
         with personal_path(self.ctx.journal_path).open("ab") as file:

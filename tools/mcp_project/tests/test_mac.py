@@ -13,10 +13,10 @@ from unittest.mock import Mock, patch
 from testsupport.paths import vault_rules
 from wikicore import taskops, catalog
 from wikicore.attachments import AttachmentResolver
-from wikicore.config import _abs_path
+from wikicore.config import abs_path as _abs_path
 from wikicore.errors import run_op
 from wikicore.fsutil import sha256_file
-from wikicore.ledger import write_sources
+from wikicore.wikilog import write_sources
 from wikicore.project_base import Ctx
 from wikicore.wikiops import source_scan
 

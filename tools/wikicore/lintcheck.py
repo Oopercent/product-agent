@@ -19,11 +19,8 @@ from .journal import parse_single
 from .ledger import (approved_source_moves, file_sha_or_none, ingest_page_set, ingest_states,
                      parse_log, parse_sources)
 from .lintrules import Rules
-from .markdown import as_list, page_kind
+from .markdown import CITE_RE, as_list, page_kind
 
-CITE_RE = re.compile(
-    r"\(\s*\[\[(SUM-[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]"
-    r"\s*,\s*(.*?)\s*,\s*«(.+?)»\s*\)")
 DIGIT_RE = re.compile(r"\d")
 
 
@@ -87,7 +84,7 @@ def find_citations(name: str, text: str, body_start: int) -> list[Citation]:
     return out
 
 
-class _SourceTexts:
+class SourceTexts:
     def __init__(self, root: Path):
         self.root = root
         self.cache: dict[str, tuple[str | None, str | None, list[str]]] = {}
@@ -145,7 +142,7 @@ class ReviewSources:
                                   if str(s) not in self.removed))
 
 
-def excerpt_status(sum_srcs: list[str], excerpt: str, texts: _SourceTexts,
+def excerpt_status(sum_srcs: list[str], excerpt: str, texts: SourceTexts,
                    pinned: dict[str, str] | None = None, *, entries=None) -> tuple[str, list[str]]:
     """found | not_found | unverifiable и ограничения извлечения.
 
@@ -225,8 +222,8 @@ def check_web_citations(out: LintOutput, root: Path, where: str, text: str,
     from .web_record_store import RecordStore, WEB_CITE_RE
     from .webpages import PageSet, check_page_citations
     if where.startswith("wiki/"):
-        from .split import ID
-        for match in ID.finditer(text):
+        from .web_record_store import RECORD_REF_RE
+        for match in RECORD_REF_RE.finditer(text):
             ref = match.group()
             if text[match.end():].startswith("#") and not ref.startswith("P-"):
                 continue  # full citations below
@@ -479,7 +476,7 @@ def _lint_citations(out: LintOutput, root: Path, b, set_names, ing_sources, move
                     ing, entries) -> tuple[int, int, int]:
     """6. Веб-ссылки и цитаты всех страниц; возвращает (цитат, сверено выдержек, веб-ссылок)."""
     from .webpages import PageSet
-    texts = _SourceTexts(root)
+    texts = SourceTexts(root)
     web_pages = PageSet(root, shared_only=True)
     sums = {n[:-3]: p for n, p in b.parsed.items() if p and page_kind(n) == "SUM"}
     review = ReviewSources(ing, entries) if ing else None
@@ -505,7 +502,7 @@ def _lint_citations(out: LintOutput, root: Path, b, set_names, ing_sources, move
 def _lint_model_evidence(out, root, build, pinned):
     model = build.graph["model"]
     pages = {n["key"]: n["page"] for n in model["nodes"]}
-    texts = _SourceTexts(root)
+    texts = SourceTexts(root)
     for item in [*model["nodes"], *model["edges"]]:
         if item["type"] == "c4_parent":
             continue

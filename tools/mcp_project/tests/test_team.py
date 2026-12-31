@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT))
 import launch
 from mcp_checker import checker_server
 from mcp_project import project_server
+from wikicore import wikilog
+from wikicore import reviewlog
 from wikicore import approval, checkops, journal, taskops, team, wikiops
 from wikicore.mcpserver import OperationServer
 from wikicore.operations import READ, WIKI
@@ -357,7 +359,7 @@ class Team(unittest.TestCase):
         root = self.roots["First"]
         ctx = checkops.CheckerCtx(root, root / "workspace/config/lint.yaml")
         rid = "RV-270101-001-abcd"
-        journal.append(ctx.journal_path, ctx.journal(), [
+        reviewlog.append(ctx.journal_path, ctx.journal(), [
             dict(type="verdict", scope="verify", target_id="test", review_id=rid, verdict="passed"),
             dict(type="finding", review_id=rid, finding_id="F1"),
         ])
@@ -547,7 +549,7 @@ class LocalRemoval(unittest.TestCase):
                 (root / rel).write_bytes((conversion.provenance_header("raw/book.epub", "a" * 64)
                                           + "![image](media/image.png)").encode())
                 entries[rel] = dict(path=rel, sha256=sha256_file(root / rel))
-            ledger.write_sources(ctx.sources_path, entries)
+            wikilog.write_sources(ctx.sources_path, entries)
             page = ctx.wiki / "SUM-0001-book.md"
             page.write_bytes(SUM.replace("raw/doc.md", ", ".join(entries)).encode())
             with patch.object(team, "Repo", side_effect=AssertionError):
@@ -585,7 +587,7 @@ class LocalRemoval(unittest.TestCase):
             path = Path(folder) / "verdicts/journal.jsonl"
             rid = "RV-270101-001-abcd"
             for scope in ("verify", "wiki"):
-                journal.append(path, journal.JournalState(), [dict(type="verdict", scope=scope,
+                reviewlog.append(path, journal.JournalState(), [dict(type="verdict", scope=scope,
                                target_id=scope, review_id=rid, verdict="passed")])
             st = journal.parse_journal(path)
             from types import SimpleNamespace
@@ -597,12 +599,12 @@ class LocalRemoval(unittest.TestCase):
             self.assertTrue(st.ok)
             self.assertEqual(journal.review_summary(st, alias)["scope"], "verify")
             self.assertEqual(journal.review_summary(st, rid)["scope"], "wiki")
-            journal.append(path, st, [dict(type="mark", review_id=alias)])
+            reviewlog.append(path, st, [dict(type="mark", review_id=alias)])
             self.assertEqual(len(journal.review_summary(journal.parse_journal(path), alias)["marks"]), 1)
             self.assertEqual(len(journal.parse_single(path).records), 1)
             retry = dict(type="attempt", scope="verify", review_id="RV-270101-002-abcd",
                          retry_of=[alias], retry_receipt={"review_id": alias})
-            journal.append(path, st, [retry])
+            reviewlog.append(path, st, [retry])
             self.assertEqual(journal.parse_single(journal.personal_path(path)).records[-1]["retry_of"], [rid])
             self.assertEqual(journal.parse_journal(path).records[-1]["retry_receipt"]["review_id"], alias)
 
@@ -622,7 +624,7 @@ class LocalRemoval(unittest.TestCase):
         approved = ctx.wiki / "DEF-0003-term.md"
         text = "---\nstatus: draft\nsources: [SUM-0001-single]\n---\n# Term\n\n[[SUM-0001-single]]\n"
         approved.write_bytes(text.encode())
-        ledger.write_sources(ctx.sources_path, {
+        wikilog.write_sources(ctx.sources_path, {
             p: dict(path=p, sha256=d) for p, d in [("raw/doc.md", "a" * 64), ("raw/other.md", sha256_file(other))]})
         reply = run_op(approval.wiki_page_approve, ctx, approved.name, sha256_file(approved), text, "Approve")
         self.assertEqual(reply["outcome"], "completed", reply)

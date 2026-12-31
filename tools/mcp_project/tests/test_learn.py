@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from wikicore import learn as D
+from wikicore import learn as D, learn_store
 from wikicore.errors import run_op
 from wikicore.paths import Vault
 
@@ -191,7 +191,7 @@ class MemoryTests(unittest.TestCase):
             sha = self.ok(self.write(rel, content="old"))["sha256"]
             if rel == RULE:
                 self.assertFalse((self.area / ".history").exists())
-            with patch.object(D.time, "strftime", return_value="20261110T010203"):
+            with patch.object(learn_store.time, "strftime", return_value="20261110T010203"):
                 r = self.ok(self.write(rel, "append", content="X", expected_sha256=sha))
                 snap = self.area / f".history/{rel[:-3]}.20261110T010203-{sha[:8]}.md"
                 self.assertEqual(snap.read_bytes(), b"old")
@@ -202,7 +202,7 @@ class MemoryTests(unittest.TestCase):
                 self.assertEqual(before, set((self.area / ".history").iterdir()))
                 self.assertEqual(snap.read_bytes(), b"old")
             current = (self.area / rel).read_bytes()
-            with patch.object(D, "atomic_create", side_effect=OSError("snapshot failure")):
+            with patch.object(learn_store, "atomic_create", side_effect=OSError("snapshot failure")):
                 self.error(self.write(rel, "append", content="Z", expected_sha256=digest(current)),
                            "operation_incomplete")
             self.assertEqual((self.area / rel).read_bytes(), current)
@@ -289,7 +289,7 @@ class MemoryTests(unittest.TestCase):
             link, path = self.area / RULE, RULE
         self.make_link(target, link, junction)
         if location.startswith("history"):
-            with patch.object(D.time, "strftime", return_value="20261110T010203"):
+            with patch.object(learn_store.time, "strftime", return_value="20261110T010203"):
                 self.error(self.write(action="append", content="x", expected_sha256=sha), "invalid_path")
             self.assertEqual((self.area / RULE).read_bytes(), b"old")
         else:
@@ -319,12 +319,12 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(result["content"].encode(), data)
         self.assertEqual(result["sha256"], digest(data))
         (self.area / RULE).write_bytes(b"old")
-        real_create = D.atomic_create
+        real_create = learn_store.atomic_create
         def fail_snapshot(target, data):
             if target.parent.name == ".history":
                 raise OSError("snapshot write failed")
             return real_create(target, data)
-        with patch.object(D, "atomic_create", side_effect=fail_snapshot), \
+        with patch.object(learn_store, "atomic_create", side_effect=fail_snapshot), \
                 patch.object(D, "atomic_replace") as replace:
             self.error(self.write(action="str_replace", old_str="old", new_str="new",
                                   expected_sha256=digest(b"old")), "operation_incomplete")

@@ -106,3 +106,7 @@ def run_op(fn, *args, **kwargs) -> dict:
         err = OpError("operation_incomplete",
                       f"внутренняя ошибка сервера: {type(e).__name__}: {str(e)[:300]}")
         return res.fail(err, outcome="unknown" if res.completed_steps else "not_applied")
+
+
+class ConfigError(Exception):
+    pass

@@ -27,7 +27,7 @@ from wikicore.journal import parse_journal
 FAKE = r'''
 import json, sys
 sys.path.insert(0, %(tools)r)
-from wikicore.wikiro import WikiReader
+from wikicore.wikireader import WikiReader
 SCEN = json.loads(%(scen)r)
 args = sys.argv[1:]
 stdin = sys.stdin.buffer.read().decode("utf-8")
@@ -273,7 +273,7 @@ class ConsultTests(unittest.TestCase):
         with patch.object(MC, "find_codex", side_effect=AssertionError("unexpected provider")) as cli:
             asyncio.run(read_consult())
             cli.assert_not_called()
-        items = S.task_reviews(self.root, st, self.tid)
+        items = K.task_reviews(self.root, st, self.tid)
         self.assertEqual(items[0]["kind"], "consult")
         self.assertEqual(items[0]["status"], "received")
         self.assertTrue(items[0]["materials_current"])
@@ -285,7 +285,7 @@ class ConsultTests(unittest.TestCase):
                             materials=[{"kind": "code", "ref": "tools/pkg/a.py"}])
         self.assertEqual(r["data"]["status"], "received")
         (self.agent / "tools/pkg/a.py").write_text("x = 1\n", encoding="utf-8")
-        items = S.task_reviews(self.root, self.journal(ctx), self.tid)
+        items = K.task_reviews(self.root, self.journal(ctx), self.tid)
         self.assertFalse(items[0]["materials_current"])
 
     def test_schema_failure_incomplete(self):

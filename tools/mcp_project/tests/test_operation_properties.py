@@ -10,7 +10,7 @@ from mcp_audit import audit_server
 from mcp_checker import checker_server
 from mcp_project import project_server
 from mcp_web_search import web_search_server
-from wikicore import team, wikiro
+from wikicore import team, wikiroserver as wikiro
 from wikicore.mcpserver import OperationServer
 from wikicore.operations import READ, WIKI, Queue, Sync
 

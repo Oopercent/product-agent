@@ -388,7 +388,7 @@ FLAG
 FAKE = r'''
 import json, sys
 sys.path.insert(0, %(tools)r)
-from wikicore.wikiro import WikiReader
+from wikicore.wikireader import WikiReader
 SCEN = json.loads(%(scen)r)
 args = sys.argv[1:]
 sys.stdin.buffer.read()

@@ -5,9 +5,15 @@ import re
 import shutil
 import sys
 
+from .errors import ConfigError
+
+CODEX_BATCH_TIMEOUT = 480
+# Запас бюджета вызова convert сверх тайм-аута пачки: подготовка рендеров из кэша,
+# остановка дерева процессов при тайм-ауте и запись результата.
+BUDGET_MARGIN = 60
+
 
 def parse_conversion(value):
-    from .config import ConfigError
     if value is None:
         return {}
     def mapping(obj,allowed,where):

@@ -12,7 +12,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parents[1]
-from mcp_audit.audit_server import Audit, build_server
+from mcp_audit.audit_server import build_server
+from mcp_audit.auditops import Audit
 from mcp_audit.common import Settings, Store, digest
 from mcp_audit.checker import UsagePost
 from mcp_audit.report import case_id

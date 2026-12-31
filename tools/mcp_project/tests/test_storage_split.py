@@ -5,11 +5,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wikicore.web_record_store import RecordStore
+from wikicore.web_record_store import RECORD_REF_RE, RecordStore
+from wikicore import reviewlog
 from wikicore import journal, split
-from wikicore.checkops import _new_review_id
+from wikicore.reviewlog import new_review_id as _new_review_id
 from wikicore.lintcheck import LintOutput, check_web_citations
-from wikicore.wikiro import WikiReader
+from wikicore.wikireader import WikiReader
 
 
 class StorageTests(unittest.TestCase):
@@ -35,7 +36,7 @@ class StorageTests(unittest.TestCase):
         private = self.record(self.shared, "never share this")
         (self.root / "raw/a.md").write_text(public.record_id + "#1", encoding="utf-8")
         original = self.shared.ledger.read_bytes()
-        journal._append_local(self.j, journal.JournalState(), [
+        reviewlog._append_local(self.j, journal.JournalState(), [
             dict(type="attempt", scope="verify", review_id="RV-20260101-001"),
             dict(type="finding", review_id="RV-20260101-001"),
             dict(type="mark", review_id="RV-20260101-001"),
@@ -86,7 +87,7 @@ class StorageTests(unittest.TestCase):
         rid = "20261226-000000-abc123"
         entries = [{"page_id": pid, "source": rid + "#1"}]
         text = f"Ссылка на страницу {pid}."
-        self.assertEqual(split.resolve_ids(entries, set(split.ID.findall(text))), {rid})
+        self.assertEqual(split.resolve_ids(entries, set(RECORD_REF_RE.findall(text))), {rid})
         out = LintOutput()
         check_web_citations(out, self.root, "wiki/SUM-1000-demo.md", text)
         self.assertTrue(out.failed)
@@ -97,8 +98,8 @@ class StorageTests(unittest.TestCase):
         for scope in ("wiki", "consult", "verify", "ingest", "second_opinion"):
             state = journal.parse_journal(self.j)
             rid = _new_review_id(state)
-            journal.append(self.j, state, [dict(type="verdict", scope=scope, review_id=rid)])
-            journal.append(self.j, state, [dict(type="mark", review_id=rid)])
+            reviewlog.append(self.j, state, [dict(type="verdict", scope=scope, review_id=rid)])
+            reviewlog.append(self.j, state, [dict(type="mark", review_id=rid)])
             ids.append(rid)
         self.assertEqual(len(set(ids)), len(ids))
         self.assertEqual(len(journal.parse_single(self.j).records), 4)
@@ -106,7 +107,7 @@ class StorageTests(unittest.TestCase):
 
     def test_persistent_reader_limit(self):
         reader = WikiReader(self.root, persistent=True)
-        with patch("wikicore.wikiro.run_op", return_value={"data": "A" * 1000001}):
+        with patch("wikicore.wikireader.run_op", return_value={"data": "A" * 1000001}):
             self.assertEqual(reader.call("wiki_page_list")["error"]["code"], "limit_exceeded")
         self.assertEqual(reader.used_chars, 0)
 

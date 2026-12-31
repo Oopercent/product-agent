@@ -10,7 +10,8 @@ from mcp_project.project_server import build_server
 from wikicore import taskops
 from wikicore.errors import run_op
 from wikicore.fsutil import sha256_bytes
-from wikicore.journal import append, parse_journal
+from wikicore.reviewlog import append
+from wikicore.journal import parse_journal
 from wikicore.project_base import Ctx
 from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
 

@@ -9,7 +9,7 @@ from wikicore import approval, pagecheck, taskops, wikiops
 from wikicore.errors import run_op
 from wikicore.project_base import Ctx
 from wikicore.taskmodel import load_card
-from wikicore.wikiro import WikiReader
+from wikicore.wikireader import WikiReader
 
 
 class Checks(unittest.TestCase):

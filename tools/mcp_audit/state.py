@@ -153,7 +153,7 @@ def resume_batch(settings, store, batch_id, sources, owner_statement):
                         for c in store.records("calls")), "Есть неизвестный исход", "outcome_unknown")
         package = store.read(package_name(store, source))
         checked = store.read("checks/" + store.key(source) + ".json")
-        from mcp_audit.checker import current_instructions
+        from mcp_audit.instructions import current_instructions
         require(current_instructions(settings, checked), "Инструкция проверки изменилась", "version_conflict")
         origin = prior.get("check_origins", {}).get(source, batch_id)
         require(checked.get("valid") and checked.get("batch_id") == origin
@@ -249,7 +249,7 @@ def save_source_result(settings, store, source, analyses, usage=None):
     ensure_current(settings, store, source)
     package = store.read(package_name(store, source))
     checked = store.read("checks/" + store.key(source) + ".json")
-    from mcp_audit.checker import current_instructions
+    from mcp_audit.instructions import current_instructions
     require(current_instructions(settings, checked), "Инструкция проверки изменилась", "version_conflict")
     require(checked.get("valid") and checked["snapshot"] == package["snapshot"], "Нет действующей проверки")
     if "resumes" in batch:

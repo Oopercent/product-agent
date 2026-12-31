@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date
 import re
 
-from .markdown import FENCE_RE, WIKILINK_RE
+from .markdown import CITE_RE, FENCE_RE, WIKILINK_RE
 from .errors import OpError
 
 FIELDS = "Поля"
@@ -75,7 +75,6 @@ def target(value):
 
 
 def read_element(name, page, text, heading, cfg, errors):
-    from .lintcheck import CITE_RE
     start = heading.position
     end = len(text.splitlines()) + 1
     sections = [(FIELDS, start)]
@@ -220,4 +219,3 @@ def build(parsed, texts, cfg, diagnostics):
             diagnostics.append(issue(page + ".md", elements[page][2], "изолированный элемент", "note"))
     return {"nodes": sorted(valid.values(), key=lambda n: n["key"]),
             "edges": sorted(edges, key=lambda e: e["key"])}
-

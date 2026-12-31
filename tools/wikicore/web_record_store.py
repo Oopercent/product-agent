@@ -57,6 +57,7 @@ LEDGER_NAME = "_ledger.jsonl"
 UNDETERMINED = "не определён"
 MAX_MATERIAL_LEN = 80
 SOURCES_BLOCK_RE = re.compile(r"```(?:" + "|".join(NAMES) + r")-sources[ \t]*\r?\n(.*?)\r?\n```", re.S)
+RECORD_REF_RE = re.compile(r"(?<![\w-])(?:(?:P-)?\d{8}-\d{6}-[a-f0-9]{6}|WEB-[A-Za-z0-9_-]+(?=#\d))\b")
 RECORD_ID_FULL_RE = re.compile(r"^(?:\d{8}-\d{6}-[0-9a-f]{6}|WEB-[0-9A-Za-z_-]+)$")
 WEB_CITE_RE = re.compile(r"\b(\d{8}-\d{6}-[0-9a-f]{6}|WEB-[0-9A-Za-z_-]+)#(\d+)\b")
 MAX_QUERY_LEN = 1000

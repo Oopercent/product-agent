@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import learn as memory
+from . import learn_store as memory
 from .errors import OpError
 from .fsutil import atomic_create, atomic_replace, canonical_json, local_date, record_sha256, seal, sha256_bytes
 
@@ -26,7 +26,7 @@ def invalid(message):
 
 
 def line(value, field):
-    memory._bytes(value)
+    memory.encode(value)
     if not value.strip() or value.splitlines() != [value]:
         invalid(f"{field}: нужна одна непустая строка")
     return value
@@ -39,16 +39,16 @@ def choice(value, options, field):
 
 
 def read(ctx, rel):
-    _, path = memory._resolve(ctx, rel)
-    return memory._text(path.read_bytes()) if path.exists() else None
+    _, path = memory.resolve(ctx, rel)
+    return memory.decode(path.read_bytes()) if path.exists() else None
 
 
 def digest(text):
-    return None if text is None else sha256_bytes(memory._bytes(text))
+    return None if text is None else sha256_bytes(memory.encode(text))
 
 
 def internal(ctx, name):
-    return ctx.vault.resolve_in(memory._area(ctx), ".history/" + name)
+    return ctx.vault.resolve_in(memory.learn_dir(ctx), ".history/" + name)
 
 
 def request_file(ctx, key):
@@ -77,9 +77,9 @@ def recover(ctx):
                                before=row["before"], after=row["after"]))
         changes.append(row)
     for row in changes:
-        _, path = memory._resolve(ctx, row["path"])
+        _, path = memory.resolve(ctx, row["path"])
         write = atomic_create if row["before"] is None else atomic_replace
-        write(path, memory._bytes(row["text"]))
+        write(path, memory.encode(row["text"]))
     if tx["request_id"] is not None:
         path = request_file(ctx, tx["request_id"])
         data = canonical_json(dict(fingerprint=tx["fingerprint"], result=tx["result"])).encode()
@@ -117,7 +117,7 @@ def episode(ctx, action, args):
         suffix = line(args.get("text"), "text")
         text = prev + ("" if prev.endswith("\n") else "\n") + "Позже: " + suffix + "\n"
         return eid, rel, {rel: (prev, text)}
-    folder = ctx.vault.resolve_in(memory._area(ctx), "episodes")
+    folder = ctx.vault.resolve_in(memory.learn_dir(ctx), "episodes")
     day = local_date()
     names = (p.name for p in folder.iterdir()) if folder.exists() else ()
     numbers = [int(n[-5:-3]) for n in names if n.startswith("E-" + day + "-")
@@ -139,7 +139,7 @@ def episode(ctx, action, args):
             for key in ("session_id", "stage_range")]
     verdict = choice(args.get("verdict"), ("positive", "negative", "mixed"), "verdict")
     diagnosis = args.get("diagnosis")
-    memory._bytes(diagnosis)
+    memory.encode(diagnosis)
     if not diagnosis.strip() or re.search(r"^\s*#{1,6}\s", diagnosis, re.M):
         invalid("diagnosis: нужен текст диагноза без новых разделов")
     text = "\n".join(["---", *meta, "verdict: " + verdict, "---", "## Сигналы владельца",
@@ -289,20 +289,20 @@ def write_locked(res, ctx, action, args):
     rows = []
     for rel, (prev, new) in files.items():
         if prev is None:
-            _, target_path = memory._resolve(ctx, rel)
+            _, target_path = memory.resolve(ctx, rel)
             if target_path.exists():
                 raise OpError("already_exists", "файл уже существует", rel)
-        data = memory._bytes(new)
+        data = memory.encode(new)
         limit = memory.RULE_LIMIT_BYTES if rel in HEADINGS else memory.EPISODE_LIMIT_BYTES
         if len(data) > limit:
             raise OpError("too_large", f"{rel}: итоговый файл больше {limit} байт")
         rows.append(dict(path=rel, before=digest(prev), after=sha256_bytes(data), text=new))
     for rel, (prev, _) in files.items():
         if rel in HEADINGS and prev is not None:
-            memory._snapshot(ctx, rel, memory._bytes(prev), digest(prev))
+            memory.snapshot(ctx, rel, memory.encode(prev), digest(prev))
     prev, new = files[target]
     result = dict(path=target, sha256=digest(new), previous_sha256=digest(prev),
-                  bytes=len(memory._bytes(new)))
+                  bytes=len(memory.encode(new)))
     result["episode_id" if build is episode else "rule_id"] = rid
     tx = dict(id=rid, request_id=key, fingerprint=fingerprint, files=rows, result=result)
     try:

@@ -421,7 +421,7 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(reply.usage, usage)
 
     def test_strict_schema(self):
-        from mcp_audit.checker import GRADES_SCHEMA
+        from mcp_audit.instructions import GRADES_SCHEMA
 
         def check(s, path="$"):
             types = s["type"] if isinstance(s["type"], list) else [s["type"]]

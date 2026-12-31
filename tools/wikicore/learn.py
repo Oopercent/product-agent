@@ -3,56 +3,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import re
-import time
 
 from .errors import OpError
 from .fsutil import atomic_create, atomic_replace, file_lock, lock_path_for, sha256_bytes
-from .lines import check_new_text, decode_utf8
-from .paths import split_rel
-
-RULE_LIMIT_BYTES = 64 * 1024
-EPISODE_LIMIT_BYTES = 16 * 1024
-LIST_LIMIT = 1000
-RULE_FILES = frozenset({"dialog-rules.md", "dialog-rules-inactive.md"})
-EPISODE_RE = re.compile(r"episodes/E-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}\.md\Z")
-
-
-def _area(ctx):
-    return ctx.vault.workspace / "learn"
-
-
-def _resolve(ctx, path):
-    try:
-        rel = "/".join(split_rel(path))
-        if rel not in RULE_FILES and not EPISODE_RE.fullmatch(rel):
-            raise OpError("invalid_path", "путь вне белого списка", path)
-        target = ctx.vault.resolve_in(_area(ctx), rel)
-        if target.exists() and not target.is_file():
-            raise OpError("invalid_path", "цель не является обычным файлом", rel)
-        return rel, target
-    except OpError as e:
-        if e.code in {"invalid_argument", "path_forbidden"}:
-            raise OpError("invalid_path", e.message, path) from None
-        raise
-
-
-def _bytes(text):
-    try:
-        check_new_text(text, "content")
-        if "﻿" in text:
-            raise OpError("invalid_content", "BOM недопустим")
-        return text.encode("utf-8")
-    except (OpError, UnicodeError) as e:
-        raise OpError("invalid_content", str(e)) from None
-
-
-def _text(data):
-    try:
-        text = decode_utf8(data)
-    except OpError as e:
-        raise OpError("invalid_content", e.message) from None
-    _bytes(text)
-    return text
+from .learn_store import (EPISODE_LIMIT_BYTES, EPISODE_RE, LIST_LIMIT, RULE_FILES,
+                          RULE_LIMIT_BYTES, decode, encode, learn_dir, resolve, snapshot)
 
 
 @contextmanager
@@ -72,11 +27,11 @@ def _lock(ctx):
 
 def learn_read(res, ctx, path):
     with _lock(ctx):
-        _, target = _resolve(ctx, path)
+        _, target = resolve(ctx, path)
         if not target.exists():
             raise OpError("not_found", "файл не найден", path)
         data = target.read_bytes()
-        res.data.update(content=_text(data), sha256=sha256_bytes(data), bytes=len(data))
+        res.data.update(content=decode(data), sha256=sha256_bytes(data), bytes=len(data))
 
 
 def learn_list(res, ctx, prefix=None):
@@ -84,8 +39,8 @@ def learn_list(res, ctx, prefix=None):
         raise OpError("invalid_path", "prefix должен быть строкой")
     with _lock(ctx):
         # Проверяем область даже при отсутствии разрешённых файлов.
-        _resolve(ctx, "dialog-rules.md")
-        area = _area(ctx)
+        resolve(ctx, "dialog-rules.md")
+        area = learn_dir(ctx)
         names = list(RULE_FILES)
         try:
             episodes = ctx.vault.resolve_in(area, "episodes")
@@ -100,7 +55,7 @@ def learn_list(res, ctx, prefix=None):
         for rel in sorted(names):
             if prefix is not None and not rel.startswith(prefix):
                 continue
-            _, target = _resolve(ctx, rel)
+            _, target = resolve(ctx, rel)
             if not target.exists():
                 continue
             if len(items) == LIST_LIMIT:
@@ -109,25 +64,6 @@ def learn_list(res, ctx, prefix=None):
             data = target.read_bytes()
             items.append({"path": rel, "bytes": len(data), "sha256": sha256_bytes(data)})
         res.data["items"] = items
-
-
-def _snapshot(ctx, rel, data, sha):
-    name = rel[:-3]
-    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
-    history = f".history/{name}.{stamp}-{sha[:8]}.md"
-    try:
-        target = ctx.vault.resolve_in(_area(ctx), history)
-        if target.exists():
-            if not target.is_file():
-                raise OpError("invalid_path", "цель снимка не является файлом")
-            return
-        atomic_create(target, data)
-    except OpError as e:
-        if e.code == "already_exists":
-            return
-        if e.code == "path_forbidden":
-            raise OpError("invalid_path", e.message) from None
-        raise
 
 
 def learn_write(res, ctx, path=None, action=None, content=None, expected_sha256=None,
@@ -143,7 +79,7 @@ def learn_write(res, ctx, path=None, action=None, content=None, expected_sha256=
             return write_locked(res, ctx, action, fields)
         if fields:
             raise OpError("invalid_content", "лишние аргументы для текстовой операции")
-        rel, target = _resolve(ctx, path)
+        rel, target = resolve(ctx, path)
         if action not in {"create", "append", "str_replace"}:
             raise OpError("invalid_content", "неизвестное действие")
         exists = target.exists()
@@ -159,35 +95,35 @@ def learn_write(res, ctx, path=None, action=None, content=None, expected_sha256=
         if action == "create":
             if expected_sha256 is not None or old_str is not None or new_str is not None:
                 raise OpError("invalid_content", "create принимает только content")
-            data = _bytes(content)
+            data = encode(content)
         elif action == "append":
             if old_str is not None or new_str is not None:
                 raise OpError("invalid_content", "append принимает только content и expected_sha256")
-            _bytes(content)
-            data = _bytes(_text(previous) + content)
+            encode(content)
+            data = encode(decode(previous) + content)
         else:
             if content is not None:
                 raise OpError("invalid_content", "str_replace не принимает content")
-            _bytes(old_str)
-            _bytes(new_str)
+            encode(old_str)
+            encode(new_str)
             if not old_str or old_str == new_str:
                 raise OpError("invalid_content", "old_str пуст или равен new_str")
-            text = _text(previous)
+            text = decode(previous)
             # Перекрывающиеся вхождения также считаются неоднозначными.
             count = sum(1 for _ in re.finditer(r"(?=" + re.escape(old_str) + r")", text))
             if not count:
                 raise OpError("no_match", "фрагмент не найден")
             if count != 1:
                 raise OpError("ambiguous_match", "несколько вхождений", {"count": count})
-            data = _bytes(text.replace(old_str, new_str, 1))
+            data = encode(text.replace(old_str, new_str, 1))
         limit = RULE_LIMIT_BYTES if rel in RULE_FILES else EPISODE_LIMIT_BYTES
         if len(data) > limit:
             raise OpError("too_large", f"итоговый файл больше {limit} байт")
         if action != "create" and rel in RULE_FILES:
-            _snapshot(ctx, rel, previous, previous_sha)
+            snapshot(ctx, rel, previous, previous_sha)
         # Повторная проверка пути перед записью; блокировка защищает вызовы модуля,
         # но не является защитой от подмены пути сторонним процессом.
-        _resolve(ctx, rel)
+        resolve(ctx, rel)
         try:
             sha = atomic_create(target, data) if action == "create" else atomic_replace(target, data)
         except OpError:
