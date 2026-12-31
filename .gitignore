@@ -8,3 +8,4 @@ __pycache__/
 /.mcp.json
 /machine.json.*
 /.claude/extensions.json
+/AGENTS.override.md
