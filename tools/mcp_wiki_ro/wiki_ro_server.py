@@ -8,7 +8,7 @@ Codex CLI запускает сервер на одну попытку. Checker 
   --budget-chars  объём выдачи на попытку в символах;
   --rules     путь к lint.yaml (по умолчанию <root>/workspace/config/lint.yaml).
 Реестр — только wiki_page_list, wiki_page_search, wiki_graph_read, wiki_page_read
-(wikicore/wikiro.py). Записи в базу нет.
+(wikicore/entry/wikiroserver.py). Записи в базу нет.
 """
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ if str(TOOLS) not in sys.path:
 def main(argv=None) -> None:
     import anyio
 
-    from wikicore.wikireader import WikiReader
-    from wikicore.wikiroserver import serve_stdio
+    from wikicore.areas.wiki.wikireader import WikiReader
+    from wikicore.entry.wikiroserver import serve_stdio
     ap = argparse.ArgumentParser(prog="wiki_ro_server")
-    from wikicore.config import runtime
+    from wikicore.base.config import runtime
     root = runtime()
     ap.add_argument("--persistent", action="store_true")
     ap.add_argument("--root")

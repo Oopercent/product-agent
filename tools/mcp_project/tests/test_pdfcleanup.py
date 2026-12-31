@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from wikicore.pdfcleanup import clean_markdown
+from wikicore.formats.pdfcleanup import clean_markdown
 
 
 class CleanupTests(unittest.TestCase):

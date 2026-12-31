@@ -1,6 +1,6 @@
 import test_checker
-from wikicore.fsutil import sha256_file
-from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
+from wikicore.base.fsutil import sha256_file
+from wikicore.formats.taskmodel import Card, SEC_RESULT, content_sha256
 
 PAGE = "wiki/DEF-0001-klient.md"
 QUOTE = "Клиент — тот, кто платит."

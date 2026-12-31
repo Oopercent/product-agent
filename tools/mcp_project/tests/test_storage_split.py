@@ -5,12 +5,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wikicore.web_record_store import RECORD_REF_RE, RecordStore
-from wikicore import reviewlog
-from wikicore import journal, split
-from wikicore.reviewlog import new_review_id as _new_review_id
-from wikicore.lintcheck import LintOutput, check_web_citations
-from wikicore.wikireader import WikiReader
+from wikicore.areas.web.web_record_store import RECORD_REF_RE, RecordStore
+from wikicore.areas.checks import reviewlog
+from wikicore.formats import journal
+from wikicore.areas.web import split
+from wikicore.areas.checks.reviewlog import new_review_id as _new_review_id
+from wikicore.areas.wiki.lintcheck import LintOutput, check_web_citations
+from wikicore.areas.wiki.wikireader import WikiReader
 
 
 class StorageTests(unittest.TestCase):
@@ -107,7 +108,7 @@ class StorageTests(unittest.TestCase):
 
     def test_persistent_reader_limit(self):
         reader = WikiReader(self.root, persistent=True)
-        with patch("wikicore.wikireader.run_op", return_value={"data": "A" * 1000001}):
+        with patch("wikicore.areas.wiki.wikireader.run_op", return_value={"data": "A" * 1000001}):
             self.assertEqual(reader.call("wiki_page_list")["error"]["code"], "limit_exceeded")
         self.assertEqual(reader.used_chars, 0)
 

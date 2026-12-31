@@ -12,13 +12,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-from wikicore import wikiops as W  # noqa: E402
-from wikicore.errors import run_op  # noqa: E402
-from wikicore.fsutil import sha256_bytes, sha256_file  # noqa: E402
-from wikicore.ledger import parse_log, parse_sources  # noqa: E402
-from wikicore.lintversion import LINT_REVISION  # noqa: E402
+from wikicore.areas.wiki import wikiops as W  # noqa: E402
+from wikicore.base.errors import run_op  # noqa: E402
+from wikicore.base.fsutil import sha256_bytes, sha256_file  # noqa: E402
+from wikicore.formats.ledger import parse_log, parse_sources  # noqa: E402
+from wikicore.formats.lintversion import LINT_REVISION  # noqa: E402
 from testsupport.checker_stub import CheckerClient  # noqa: E402
-from wikicore.project_base import Ctx  # noqa: E402
+from wikicore.areas.wiki.project_base import Ctx  # noqa: E402
 
 RULES = vault_rules()
 FAILS: list[str] = []
@@ -274,8 +274,8 @@ def run(tmp: Path):
                                     rc["review_correction"]["change"]}}
     r = op(W.wiki_page_replace, ctx, "DEF-0002-klient", def_sha, DEF, missing)
     check("correction finding resolves", code(r) == "not_found", str(r))
-    from wikicore.reviewlog import append
-    from wikicore.journal import parse_journal
+    from wikicore.areas.checks.reviewlog import append
+    from wikicore.formats.journal import parse_journal
     append(ctx.journal_path, parse_journal(ctx.journal_path), [{"type": "finding",
         "review_id": "RV-20261031-001", "finding_id": "M1", "location": {"page": "wiki/DEF-0002-klient.md"},
         "reason": "опечатка"}])
@@ -361,7 +361,7 @@ def run(tmp: Path):
 
     # ---- dangling intent reconciliation
     st = parse_log(ctx.log_path)
-    from wikicore.wikilog import append_records
+    from wikicore.areas.wiki.wikilog import append_records
     tgt = "---\nstatus: draft\nsources: [raw/a/new.md]\n---\n# Висящая\n".encode("utf-8")
     append_records(ctx.log_path, st, [{"type": "write_intent", "ingest_id": iid2,
                                        "page": "CON-0099-hang.md", "before": None,
@@ -405,7 +405,7 @@ def run(tmp: Path):
           any(x["page"] == "wiki/CON-0098-pinned.md" for x in r["data"]["pending"]),
           str(r["data"]["pending"]))
     # lint: прежний путь в теле → note; закреплённый записью решения → без note
-    from wikicore.lintcheck import run_lint
+    from wikicore.areas.wiki.lintcheck import run_lint
     p.write_bytes(p.read_bytes() + "Старое: raw/a/spec.md.\n".encode("utf-8"))
     out = run_lint(root, ctx.rules)
     rel = [f for f in out.findings if f["check"] == "relinked_path"]
@@ -423,8 +423,8 @@ def run(tmp: Path):
 
 
 def cancellation_checks(root):
-    from wikicore.wikilog import append_records
-    from wikicore.ledger import ingest_states
+    from wikicore.areas.wiki.wikilog import append_records
+    from wikicore.formats.ledger import ingest_states
     root.mkdir()
     (root / "raw").mkdir()
     (root / "wiki").mkdir()
@@ -509,7 +509,7 @@ def cancellation_checks(root):
         {"previous_path": "raw/e.md", "path": "raw/g.md"}])
     check("explicit source links accepted", r["outcome"] == "completed", str(r))
     # Существующая регистрация прежней версии остаётся побайтно неизменной.
-    from wikicore.ledger import render_sources
+    from wikicore.formats.ledger import render_sources
     ctx.sources_path.write_bytes(render_sources({"raw/a.md": {"path": "raw/a.md",
         "sha256": "0" * 64, "ingest_id": "OLD"}}))
     prior_sources = ctx.sources_path.read_bytes()
@@ -571,8 +571,8 @@ def _configured_limits_checks(root):
     from unittest.mock import patch
     import yaml
     from mcp_project import project_server as PS
-    from wikicore.config import load
-    from wikicore.reviewlog import append
+    from wikicore.base.config import load
+    from wikicore.areas.checks.reviewlog import append
     root.mkdir()
     (root / "raw").mkdir()
     (root / "wiki").mkdir()
@@ -640,7 +640,7 @@ def _configured_limits_checks(root):
     # Валидация лимита у project/checker одинакова, без зависимости от API-профиля.
     config["services"]["checker"]["limits"]["lint_script_runs_per_ingest"] = "5"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    from wikicore.config import ConfigError
+    from wikicore.base.config import ConfigError
     for service in ("project", "checker"):
         try:
             load(service, path)
@@ -660,11 +660,11 @@ def _example_config_checks(root):
     from dataclasses import replace
     from unittest.mock import patch
     from mcp_project import project_server as PS
-    from wikicore import config as C
-    from wikicore.modelapi import endpoint, request_body
+    from wikicore.base import config as C
+    from wikicore.external.modelapi import endpoint, request_body
     from mcp_checker import checker_server as CS
     from mcp_web_search import web_search_server as WS
-    from wikicore.web_record_store import RecordStore
+    from wikicore.areas.web.web_record_store import RecordStore
     path = temporary_example(root)
     blocked = AssertionError("конфигурация не должна вызывать сеть")
     with patch("socket.socket.connect", side_effect=blocked), \

@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 
 from conversion_samples import ConversionCase
-from wikicore.conversionpaths import MAX_CHAPTER_NAME, MAX_PATH, check_path, preflight_epub
-from wikicore.epubinspect import inspect_epub
+from wikicore.formats.conversionpaths import MAX_CHAPTER_NAME, MAX_PATH, check_path, preflight_epub
+from wikicore.formats.epubinspect import inspect_epub
 
 
 class ChapterPaths(ConversionCase):

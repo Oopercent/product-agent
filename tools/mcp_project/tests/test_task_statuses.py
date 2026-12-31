@@ -6,10 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from testsupport.paths import vault_rules
-from wikicore import taskarchive as A, taskops as T, taskstatus as S
-from wikicore.errors import run_op
-from wikicore.project_base import Ctx
-from wikicore.taskmodel import CARD_NAME, SEC_STATUS, Card
+from wikicore.areas.tasks import taskarchive as A, taskops as T, taskstatus as S
+from wikicore.base.errors import run_op
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.formats.taskmodel import CARD_NAME, SEC_STATUS, Card
 
 
 class StatusTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class StatusTests(unittest.TestCase):
         return r["error"]["message"]
 
     def test_transfer(self):
-        from wikicore.fsutil import sha256_file
+        from wikicore.base.fsutil import sha256_file
         self.old(1, level="L1")
         self.change(S.ACTIVE, {"next_step": "Сверить"})
         spec = self.p.with_name("spec.md")
@@ -146,7 +146,7 @@ class StatusTests(unittest.TestCase):
 
     def test_failed_replace_and_file_protection(self):
         self.old(1)
-        with patch("wikicore.fsutil.os.replace", side_effect=OSError("test")):
+        with patch("wikicore.base.fsutil.os.replace", side_effect=OSError("test")):
             self.reject(S.ACTIVE, {"next_step": "План"})
         before = self.p.read_bytes()
         for fn, args in [(T.task_file_create, ("X",)),

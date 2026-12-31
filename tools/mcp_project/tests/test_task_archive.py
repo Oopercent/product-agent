@@ -8,10 +8,11 @@ from unittest.mock import patch
 
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore import taskops as T, taskarchive as A, secondopinion
-from wikicore.errors import run_op
-from wikicore.project_base import Ctx
-from wikicore.taskmodel import CARD_NAME, SEC_ARCHIVE
+from wikicore.areas.tasks import taskops as T, taskarchive as A
+from wikicore.areas.checks import secondopinion
+from wikicore.base.errors import run_op
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.formats.taskmodel import CARD_NAME, SEC_ARCHIVE
 
 RULES = vault_rules()
 

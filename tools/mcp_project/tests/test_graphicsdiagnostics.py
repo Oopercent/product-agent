@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from wikicore.graphicsrequest import request_batch
-from wikicore.graphicsdiagnostics import repetition_score,safe_error
+from wikicore.areas.conversion.graphicsrequest import request_batch
+from wikicore.formats.graphicsdiagnostics import repetition_score,safe_error
 
 
 class Tests(unittest.TestCase):

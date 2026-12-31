@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from wikicore.graphicsenrichment import check_enrichment, parse_enrichments, language_of, enrichment_markdown
+from wikicore.formats.graphicsenrichment import check_enrichment, parse_enrichments, language_of, enrichment_markdown
 
 
 def entry(lines):

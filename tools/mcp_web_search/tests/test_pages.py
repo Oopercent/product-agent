@@ -15,10 +15,10 @@ from pathlib import Path
 
 import httpx
 
-from wikicore import web_page as WP  # noqa: E402
-from wikicore import web_record_store as S  # noqa: E402
-from wikicore import web_search as W  # noqa: E402
-from wikicore import fsutil  # noqa: E402
+from wikicore.areas.web import web_page as WP  # noqa: E402
+from wikicore.areas.web import web_record_store as S  # noqa: E402
+from wikicore.areas.web import web_search as W  # noqa: E402
+from wikicore.base import fsutil  # noqa: E402
 from mcp_web_search import web_search_server  # noqa: E402
 
 FAILS: list[str] = []

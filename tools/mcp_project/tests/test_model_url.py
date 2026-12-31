@@ -7,10 +7,11 @@ from unittest.mock import patch
 import httpx
 import yaml
 
-from mcp_audit.common import load_settings
-from wikicore.web_search import WebSettings, call_api
-from wikicore import config, modelcall
-from wikicore.graphicsrequest import request_batch
+from wikicore.areas.audit.common import load_settings
+from wikicore.areas.web.web_search import WebSettings, call_api
+from wikicore.base import config
+from wikicore.areas.checks import modelcall
+from wikicore.areas.conversion.graphicsrequest import request_batch
 
 FIELD = "AGENT_MODEL_API_URL"
 

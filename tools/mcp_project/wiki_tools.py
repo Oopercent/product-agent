@@ -5,10 +5,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, Literal
 
-from wikicore import team, wikiops
-from wikicore.errors import run_op
-from wikicore.operations import EXTERNAL, READ, WIKI, WRITE, Queue, Sync
-from wikicore.project_base import Ctx
+from wikicore.entry import team
+from wikicore.areas.wiki import wikiops
+from wikicore.base.errors import run_op
+from wikicore.entry.operations import EXTERNAL, READ, WIKI, WRITE, Queue, Sync
+from wikicore.areas.wiki.project_base import Ctx
 
 
 def register(tool: Callable, ctx: Ctx) -> None:
@@ -66,7 +67,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
                 confirmed_blocks: list[str] | None = None,
                 call_budget_seconds: int | None = None, retry_failed: bool = False,
                 allow_large: bool = False) -> dict:
-        from wikicore.convertresponse import compact_convert
+        from wikicore.areas.conversion.convertresponse import compact_convert
         return compact_convert(ctx, path, expected_sha256, run=run,
                       max_batches=max_batches, mode=mode, call_budget_seconds=call_budget_seconds,
                       page_range=page_range, manual_retry=manual_retry,

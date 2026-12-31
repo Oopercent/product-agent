@@ -6,14 +6,14 @@ from unittest.mock import patch
 
 from conversion_samples import ConversionCase
 from testsupport.paths import vault_rules
-from wikicore.conversion import provenance_header, pair_status, save_state, state_dir
-from wikicore.convertops import convert
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.graphicsblocks import make_block
-from wikicore.graphicssummary import UNPROCESSED
-from wikicore.graphicsprovider import graphics_model
-from wikicore.project_base import Ctx
+from wikicore.areas.conversion.conversion import provenance_header, pair_status, save_state, state_dir
+from wikicore.areas.conversion.convertops import convert
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.conversion.graphicsblocks import make_block
+from wikicore.areas.conversion.graphicssummary import UNPROCESSED
+from wikicore.areas.conversion.graphicsprovider import graphics_model
+from wikicore.areas.wiki.project_base import Ctx
 from synthetic_graphics import bar_chart
 
 CHECK = dict(insertable=True, description=dict(kind="chart", topic=["График"],
@@ -33,7 +33,7 @@ class Portable(ConversionCase):
         body += ''.join(make_block(f'pdf-{i}', CHECK, 'old') for i in range(3, 6))
         path.write_bytes((marked + body).encode())
         with patch.dict(os.environ, ROUTERAI_API_KEY='fake'), patch(
-                'wikicore.paircompletion.request_batch',
+                'wikicore.areas.conversion.paircompletion.request_batch',
                 return_value=dict(status='completed', checks=[CHECK])) as send:
             for page in (1, 2):
                 result = run_op(convert, ctx, rel, digest, mode='all', page_range=[page, page])
@@ -64,7 +64,7 @@ class Portable(ConversionCase):
                     old = make_block('pdf-1', CHECK, 'old')
                     original = encode(marked + body + old)
                     path.write_bytes(original)
-                    with patch('wikicore.paircompletion.request_batch',
+                    with patch('wikicore.areas.conversion.paircompletion.request_batch',
                                side_effect=AssertionError('unexpected model request')):
                         result = run_op(convert, ctx, rel, digest, mode='all', page_range=[1, 1])
                         self.assertEqual(result['outcome'], 'completed', result)
@@ -87,7 +87,7 @@ class Portable(ConversionCase):
         self.assertEqual(pair_status(self.root, rel, "0"*64)["conversion_status"], "required")
         ctx = Ctx(self.root, vault_rules(), conversion=self.programs)
         with patch.dict(os.environ, ROUTERAI_API_KEY="fake"), patch(
-                "wikicore.paircompletion.request_batch",
+                "wikicore.areas.conversion.paircompletion.request_batch",
                 return_value=dict(status="completed", checks=[CHECK])) as send:
             for count in (1, 0):
                 result = run_op(convert, ctx, rel, digest, mode="all", page_range=[1, 2])

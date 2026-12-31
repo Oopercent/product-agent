@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore.project_base import Ctx
+from wikicore.areas.wiki.project_base import Ctx
 
 
 RULES = vault_rules()

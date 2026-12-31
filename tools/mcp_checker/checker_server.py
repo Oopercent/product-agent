@@ -3,7 +3,7 @@
 Инструменты: wiki_lint_run, second_opinion, codex_consult, review_read,
 review_status, review_mark, review_extend, ingest_budget_link.
 Lint при ingest_finish (только скрипты) и после review_correction выполняет тот же код
-checkops внутри процесса project (wikicore/checkerlink.py); агенту ingest_lint_run не
+checkops внутри процесса project (wikicore/areas/checks/checkerlink.py); агенту ingest_lint_run не
 публикуется.
 
 Журнал workspace/verdicts/journal.jsonl и workspace/verdicts_personal/journal.jsonl пишет только код checkops под межпроцессной
@@ -18,10 +18,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
-from wikicore import checkops
-from wikicore import config as wconfig
-from wikicore.errors import run_op
-from wikicore.operations import EXTERNAL, READ, WIKI, Queue
+from wikicore.areas.checks import checkops
+from wikicore.base import config as wconfig
+from wikicore.base.errors import run_op
+from wikicore.entry.operations import EXTERNAL, READ, WIKI, Queue
 
 INSTRUCTIONS = (
     "Сервер проверок product-agent. Скриптовый lint wiki, второе мнение и консультации. "
@@ -42,7 +42,7 @@ def make_ctx(cfg_path: Path | None = None, *, post=None) -> checkops.CheckerCtx:
 
 
 def build_server(ctx: checkops.CheckerCtx):
-    from wikicore.mcpserver import OperationServer
+    from wikicore.entry.mcpserver import OperationServer
 
     m = OperationServer("product-agent-checker", instructions=INSTRUCTIONS, ctx=ctx)
     tool = m.tool
@@ -79,7 +79,7 @@ def build_server(ctx: checkops.CheckerCtx):
     def second_opinion(task_id: str, question: str, materials: list[dict],
                        owner_statement: str, retry_receipt: dict | None = None,
                        retry_owner_statement: str | None = None) -> dict:
-        from wikicore import secondopinion
+        from wikicore.areas.checks import secondopinion
         # Ожидание модели может превысить порог тишины клиента: уведомления о ходе работы.
         return run_op(secondopinion.second_opinion, ctx, task_id,
                       question, materials, owner_statement, retry_receipt,
@@ -105,7 +105,7 @@ def build_server(ctx: checkops.CheckerCtx):
                       materials: list[dict] | None = None,
                       follow_up_of: str | None = None, retry_receipt: dict | None = None,
                       retry_owner_statement: str | None = None) -> dict:
-        from wikicore import consult
+        from wikicore.areas.checks import consult
         return run_op(consult.codex_consult, ctx, task_id,
                       question, materials, owner_statement, follow_up_of,
                       retry_receipt, retry_owner_statement)
@@ -169,6 +169,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    from wikicore.config import runtime
+    from wikicore.base.config import runtime
     runtime()
     main()

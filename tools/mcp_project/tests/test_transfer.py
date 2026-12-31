@@ -9,13 +9,13 @@ from pathlib import Path
 AGENT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(AGENT))
 import launch
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.wikilog import write_sources
-from wikicore.lintcheck import run_lint
-from wikicore.paths import filename_key
-from wikicore.project_base import Ctx
-from wikicore.wikiops import source_scan
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.wikilog import write_sources
+from wikicore.areas.wiki.lintcheck import run_lint
+from wikicore.base.paths import filename_key
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.areas.wiki.wikiops import source_scan
 
 
 def git(root, *args):

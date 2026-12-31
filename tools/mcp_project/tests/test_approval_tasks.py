@@ -19,16 +19,16 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 
-from wikicore import approval as A  # noqa: E402
-from wikicore import taskops as T  # noqa: E402
-from wikicore import wikiops as W  # noqa: E402
-from wikicore.errors import run_op  # noqa: E402
-from wikicore.fsutil import seal, sha256_bytes, sha256_file  # noqa: E402
-from wikicore.ledger import parse_log  # noqa: E402
-from wikicore.lintversion import LINT_REVISION  # noqa: E402
+from wikicore.areas.wiki import approval as A  # noqa: E402
+from wikicore.areas.tasks import taskops as T  # noqa: E402
+from wikicore.areas.wiki import wikiops as W  # noqa: E402
+from wikicore.base.errors import run_op  # noqa: E402
+from wikicore.base.fsutil import seal, sha256_bytes, sha256_file  # noqa: E402
+from wikicore.formats.ledger import parse_log  # noqa: E402
+from wikicore.formats.lintversion import LINT_REVISION  # noqa: E402
 from testsupport.checker_stub import CheckerClient  # noqa: E402
-from wikicore.project_base import Ctx  # noqa: E402
-from wikicore.taskmodel import Card, PLAN_HASH_SCHEMA, SEC_CONFIRM, SEC_RESULT  # noqa: E402
+from wikicore.areas.wiki.project_base import Ctx  # noqa: E402
+from wikicore.formats.taskmodel import Card, PLAN_HASH_SCHEMA, SEC_CONFIRM, SEC_RESULT  # noqa: E402
 
 RULES = vault_rules()
 FAILS: list[str] = []
@@ -818,8 +818,8 @@ def reference_checks(ctx, root):
 
 def make_web_page(root, text: str):
     """Веб-запись и загруженная страница её источника #1 без сети."""
-    from wikicore.web_record_store import RecordStore, build_sources
-    from wikicore.web_page import PageStore, extract
+    from wikicore.areas.web.web_record_store import RecordStore, build_sources
+    from wikicore.areas.web.web_page import PageStore, extract
     store = RecordStore(root)
     response = {"choices": [{"message": {"content": "Ответ [1] [2]."}}],
                 "citations": ["https://example.invalid/one", "https://example.invalid/two"]}

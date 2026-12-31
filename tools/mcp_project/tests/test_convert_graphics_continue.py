@@ -15,11 +15,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from wikicore.convertops import convert
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.graphicssummary import restore_unprocessed, unprocessed_text
-from wikicore.project_base import Ctx
+from wikicore.areas.conversion.convertops import convert
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.conversion.graphicssummary import restore_unprocessed, unprocessed_text
+from wikicore.areas.wiki.project_base import Ctx
 
 LINT = vault_rules()
 
@@ -64,8 +64,8 @@ class Tests(unittest.TestCase):
     def call(self, graphics):
         with patch.dict(os.environ, {}, clear=True), \
                 patch('httpx.post', side_effect=AssertionError('API forbidden')), \
-                patch('wikicore.convertops.subprocess.run', side_effect=strict_worker), \
-                patch('wikicore.conversiongraphics.finalize_graphics', return_value=graphics):
+                patch('wikicore.areas.conversion.convertops.subprocess.run', side_effect=strict_worker), \
+                patch('wikicore.areas.conversion.conversiongraphics.finalize_graphics', return_value=graphics):
             return run_op(convert, self.ctx, 'raw/test.pdf', self.digest)
 
     def converted(self):

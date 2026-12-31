@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from wikicore.paths import Vault
-from wikicore.conversion import state_dir
-from wikicore.fsutil import sha256_file
-from wikicore.pairpublish import publish_pair
-from wikicore.errors import OpError
+from wikicore.base.paths import Vault
+from wikicore.areas.conversion.conversion import state_dir
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.conversion.pairpublish import publish_pair
+from wikicore.base.errors import OpError
 
 
 class Tests(unittest.TestCase):

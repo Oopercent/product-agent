@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from wikicore.graphicsformat import parse_descriptions, description_markdown, GraphicsParseError
+from wikicore.formats.graphicsformat import parse_descriptions, description_markdown, GraphicsParseError
 
 
 def entry(kind='diagram', identity='a'):

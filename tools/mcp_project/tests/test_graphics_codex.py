@@ -20,16 +20,16 @@ from unittest.mock import patch
 
 import yaml
 
-from wikicore import modelcodex as MC
-from wikicore.config import ConfigError, load
-from wikicore.conversiongraphics import finalize_graphics
-from wikicore.convertresponse import compact_convert
-from wikicore.fsutil import sha256_file
-from wikicore.graphicsattempts import choose_attempt, processed_not_accepted, send_batch
-from wikicore.graphicsprovider import (asset_options, batch_timeout, graphics_enabled,
+from wikicore.external import modelcodex as MC
+from wikicore.base.config import ConfigError, load
+from wikicore.areas.conversion.conversiongraphics import finalize_graphics
+from wikicore.areas.conversion.convertresponse import compact_convert
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.conversion.graphicsattempts import choose_attempt, processed_not_accepted, send_batch
+from wikicore.areas.conversion.graphicsprovider import (asset_options, batch_timeout, graphics_enabled,
                                        graphics_model, min_call_budget)
-from wikicore.graphicsrequest import request_batch
-from wikicore.project_base import Ctx
+from wikicore.areas.conversion.graphicsrequest import request_batch
+from wikicore.areas.wiki.project_base import Ctx
 
 LINT = vault_rules()
 SERVERS = Path(__file__).resolve().parents[3] / 'config/servers.yaml'
@@ -209,7 +209,7 @@ class Adapter(Base):
         self.assertFalse(self.rec.exists())
 
     def test_instruction_budget_and_cache(self):
-        from wikicore import graphicsprovider as gp
+        from wikicore.areas.conversion import graphicsprovider as gp
         items = self.items()
         req = MC.prepare(gp.build_messages(items))
         size = len(req.instruction.encode()) + len(req.package.encode()) + sum(len(i["data"]) for i in items)
@@ -229,7 +229,7 @@ class Adapter(Base):
             self.assertFalse(self.batch().get("reused"))
 
     def test_legacy_unknown_after_success(self):
-        from wikicore.graphicsattempts import current_request
+        from wikicore.areas.conversion.graphicsattempts import current_request
         base = self.dir / "batch"
         scope = base / "manual-1"
         scope.mkdir(parents=True)
@@ -407,7 +407,7 @@ class Convert(Base):
         ctx, source, work = self.prepare()
         settings = {'python': 'test', 'graphics': self.options(timeout_seconds=480)}
         cmd = self.fake()
-        with patch('wikicore.conversiongraphics.subprocess.run',
+        with patch('wikicore.areas.conversion.conversiongraphics.subprocess.run',
                    return_value=SimpleNamespace(returncode=0)), \
                 patch.dict(os.environ, {}, clear=True), \
                 patch.object(MC, 'find_codex', return_value=cmd):
@@ -437,14 +437,14 @@ class Convert(Base):
         ctx = Ctx(root, LINT, conversion={'python': 'stub', 'pandoc': 'stub',
                                           'call_budget_seconds': 600,
                                           'graphics': self.options(timeout_seconds=480)})
-        with patch('wikicore.convertresponse.convert',
+        with patch('wikicore.areas.conversion.convertresponse.convert',
                    side_effect=AssertionError('convert не должен запускаться')):
             r = compact_convert(ctx, 'raw/x.pdf', '0' * 64, call_budget_seconds=240)
         self.assertEqual(r['data']['status'], 'error')
         self.assertEqual(r['error']['code'], 'invalid_argument')
         # mode=off графику не описывает — малый бюджет допустим
         called = []
-        with patch('wikicore.convertresponse.convert',
+        with patch('wikicore.areas.conversion.convertresponse.convert',
                    side_effect=lambda res, *a, **k: called.append(k.get('deadline'))):
             compact_convert(ctx, 'raw/x.pdf', '0' * 64, call_budget_seconds=240, mode='off')
         self.assertEqual(len(called), 1)

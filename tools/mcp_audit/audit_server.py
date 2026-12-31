@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 sys.dont_write_bytecode = True
-from mcp_audit.auditops import Audit
-from mcp_audit.common import load_settings
-from wikicore.mcpheartbeat import run_with_heartbeat
+from wikicore.areas.audit.auditops import Audit
+from wikicore.areas.audit.common import load_settings
+from wikicore.entry.mcpheartbeat import run_with_heartbeat
 
 OPERATIONS = Literal["discover", "create_plan", "edit_plan", "read_state", "approve_plan", "status", "next_batch", "read",
                      "prepare_questions", "check_answers", "save_result", "close_batch", "collect_patterns",
@@ -17,8 +17,8 @@ OPERATIONS = Literal["discover", "create_plan", "edit_plan", "read_state", "appr
 
 
 def build_server(service):
-    from wikicore.mcpserver import OperationServer
-    from wikicore.operations import EXTERNAL
+    from wikicore.entry.mcpserver import OperationServer
+    from wikicore.entry.operations import EXTERNAL
 
     server = OperationServer("product-agent-audit", instructions=(
                     "Аудит raw→wiki. Запись только workspace/audit. "
@@ -41,7 +41,7 @@ def build_server(service):
 
 
 if __name__ == "__main__":
-    from wikicore.config import runtime
+    from wikicore.base.config import runtime
     root = runtime()
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path)

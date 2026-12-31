@@ -3,8 +3,8 @@ import os
 import sys
 import unittest
 from unittest.mock import patch
-from wikicore.conversionconfig import parse_conversion
-from wikicore.config import ConfigError
+from wikicore.base.conversionconfig import parse_conversion
+from wikicore.base.config import ConfigError
 
 
 class Tests(unittest.TestCase):

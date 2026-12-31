@@ -2,7 +2,7 @@
 import unittest
 
 from conversion_samples import ConversionCase
-from wikicore.fsutil import sha256_file
+from wikicore.base.fsutil import sha256_file
 
 
 class PdfResume(ConversionCase):

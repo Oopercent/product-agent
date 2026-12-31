@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 
 import test_checker as T
-from wikicore import checkops as K
-from wikicore.modelcall import chat
+from wikicore.areas.checks import checkops as K
+from wikicore.areas.checks.modelcall import chat
 
 
 class DiagnosticsTests(unittest.TestCase):
@@ -37,14 +37,14 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertNotIn("SECRET", json.dumps(reply.diagnostics))
 
     def test_prompt_contract(self):
-        from wikicore.modelapi import request_body
+        from wikicore.external.modelapi import request_body
         self.assertNotIn("response_format", request_body(T.model_service(), []))
         self.assertFalse(hasattr(K, "LINT_SYSTEM"))
         self.assertFalse(hasattr(K, "ingest_model_retry"))
         self.assertFalse(hasattr(K, "plan_review"))
 
     def test_parser_does_not_salvage_nested_report(self):
-        from wikicore.modelcall import parse_json_diagnostic
+        from wikicore.areas.checks.modelcall import parse_json_diagnostic
         for text in ('[{"findings":[]}]', 'prefix {"findings":[]}',
                      '{"findings":[]} suffix', '{"findings":[]} {"findings":[]}'):
             self.assertIsNone(parse_json_diagnostic(text)[0])

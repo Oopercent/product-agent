@@ -2,8 +2,8 @@
 import sys
 import unittest
 from pathlib import Path
-from wikicore.graphicssummary import update_graphics_summary
-from wikicore.graphicsblocks import make_block
+from wikicore.areas.conversion.graphicssummary import update_graphics_summary
+from wikicore.areas.conversion.graphicsblocks import make_block
 
 
 class Tests(unittest.TestCase):

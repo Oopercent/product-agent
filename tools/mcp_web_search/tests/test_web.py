@@ -17,10 +17,10 @@ HERE = Path(__file__).resolve().parent
 
 import httpx  # noqa: E402
 
-from wikicore import web_record_store as S  # noqa: E402
-from wikicore import web_search as W  # noqa: E402
-from wikicore.errors import OpError  # noqa: E402
-from wikicore import fsutil  # noqa: E402
+from wikicore.areas.web import web_record_store as S  # noqa: E402
+from wikicore.areas.web import web_search as W  # noqa: E402
+from wikicore.base.errors import OpError  # noqa: E402
+from wikicore.base import fsutil  # noqa: E402
 from mcp_web_search.web_search_server import build_server, TOOL_DOC  # noqa: E402
 
 FAILS: list[str] = []

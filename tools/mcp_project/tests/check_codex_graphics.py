@@ -35,9 +35,9 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent.parent))
 
 import synthetic_graphics as S  # noqa: E402
-from wikicore import modelcodex as MC  # noqa: E402
-from wikicore.config import CodexSettings  # noqa: E402
-from wikicore.graphicsrequest import request_batch  # noqa: E402
+from wikicore.external import modelcodex as MC  # noqa: E402
+from wikicore.base.config import CodexSettings  # noqa: E402
+from wikicore.areas.conversion.graphicsrequest import request_batch  # noqa: E402
 
 ALLOWED_TOOLS = {"message_user.request_user_input"}
 
@@ -171,7 +171,7 @@ def run(scope: Path, items: list[dict], home: Path, port: int, mock: Mock):
     start = len(mock.requests)
     from dataclasses import replace
 
-    from wikicore import graphicsprovider as GP
+    from wikicore.areas.conversion import graphicsprovider as GP
     real = GP.graphics_profile()
     profile = replace(real, name="check-graphics", config_overrides=provider)
     with patch.object(GP, "graphics_profile", return_value=profile):

@@ -36,9 +36,10 @@ sys.path.insert(0, str(HERE.parent.parent))
 
 import check_codex_wiki_ro as CW  # noqa: E402
 import test_checker as T  # noqa: E402
-from wikicore import checkops as K, consult, modelcodex as MC, wikiro  # noqa: E402
-from wikicore.config import CodexSettings, ModelService, Provider  # noqa: E402
-from wikicore.errors import run_op  # noqa: E402
+from wikicore.areas.checks import checkops as K, consult  # noqa: E402
+from wikicore.external import modelcodex as MC, wikiro  # noqa: E402
+from wikicore.base.config import CodexSettings, ModelService, Provider  # noqa: E402
+from wikicore.base.errors import run_op  # noqa: E402
 
 SECRET = "Определение клиента: 42"
 CODE_MARK = "def proba_sverki():"

@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from wikicore import learn as D, learn_store
-from wikicore.errors import run_op
-from wikicore.paths import Vault
+from wikicore.areas.learn import learn as D, learn_store
+from wikicore.base.errors import run_op
+from wikicore.base.paths import Vault
 
 RULE = "dialog-rules.md"
 EP = "episodes/E-2026-11-10-01.md"

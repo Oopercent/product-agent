@@ -10,10 +10,10 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from wikicore import checkops
-from wikicore import config as wconfig
-from wikicore.checkerlink import LocalChecker
-from wikicore.project_base import Ctx
+from wikicore.areas.checks import checkops
+from wikicore.base import config as wconfig
+from wikicore.areas.checks.checkerlink import LocalChecker
+from wikicore.areas.wiki.project_base import Ctx
 
 INSTRUCTIONS = (
     "Сервер проекта product-agent: источники raw, ingest, страницы wiki, каталог, утверждение, "
@@ -44,10 +44,11 @@ def make_ctx(cfg_path: Path | None = None, *, post=None) -> Ctx:
 
 
 def build_server(ctx: Ctx):
-    from wikicore.mcpserver import OperationServer
+    from wikicore.entry.mcpserver import OperationServer
 
     try:
-        from wikicore import approval, taskops  # noqa: F401
+        from wikicore.areas.wiki import approval  # noqa: F401
+        from wikicore.areas.tasks import taskops  # noqa: F401
     except ImportError:
         logging.getLogger(__name__).exception(
             "Не удалось загрузить обязательные модули approval/taskops; запуск сервера отменён")
@@ -64,13 +65,13 @@ def build_server(ctx: Ctx):
 
 def main() -> None:
     ctx = make_ctx()
-    from wikicore import team
+    from wikicore.entry import team
     server = build_server(ctx)
     team.startup(ctx)
     server.run()
 
 
 if __name__ == "__main__":
-    from wikicore.config import runtime
+    from wikicore.base.config import runtime
     runtime()
     main()

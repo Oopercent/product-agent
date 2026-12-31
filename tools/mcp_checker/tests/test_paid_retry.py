@@ -7,16 +7,17 @@ import shutil
 import tempfile
 from threading import Event
 import unittest
-from wikicore.journal import personal_path
+from wikicore.formats.journal import personal_path
 from unittest.mock import patch
 
 import result_fixture as fixture
 import test_checker
-from wikicore import reviewlog
-from wikicore import checkops, consult, journal, modelcall, secondopinion
-from wikicore.config import CodexSettings, ModelService, Provider
-from wikicore.errors import run_op
-from wikicore.taskmodel import load_card
+from wikicore.areas.checks import reviewlog
+from wikicore.areas.checks import checkops, consult, modelcall, secondopinion
+from wikicore.formats import journal
+from wikicore.base.config import CodexSettings, ModelService, Provider
+from wikicore.base.errors import run_op
+from wikicore.formats.taskmodel import load_card
 
 
 def interrupted_consult(root, svc, task_id, started, release):

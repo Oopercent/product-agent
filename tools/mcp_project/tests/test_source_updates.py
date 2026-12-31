@@ -10,12 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_project import RULES, SUM, FakeChecker, code, op
-from wikicore import approval as A, sourceupdate as U, wikiops as W
-from wikicore.lintcheck import run_lint
-from wikicore.fsutil import sha256_bytes, sha256_file
-from wikicore.ledger import ingest_states, parse_sources
+from wikicore.areas.wiki import approval as A, sourceupdate as U, wikiops as W
+from wikicore.areas.wiki.lintcheck import run_lint
+from wikicore.base.fsutil import sha256_bytes, sha256_file
+from wikicore.formats.ledger import ingest_states, parse_sources
 from testsupport.checker_stub import CheckerClient
-from wikicore.project_base import Ctx
+from wikicore.areas.wiki.project_base import Ctx
 
 
 class SourceFixture(unittest.TestCase):
@@ -529,7 +529,7 @@ class SourceUpdateTests(SourceFixture):
         self.put(self.old, "Правка\n")
         iid = self.begin([self.old])
         self.ok(self.review(iid))
-        from wikicore.wikilog import write_sources
+        from wikicore.areas.wiki.wikilog import write_sources
         fake = self.fake
 
         def race(*args, **kwargs):

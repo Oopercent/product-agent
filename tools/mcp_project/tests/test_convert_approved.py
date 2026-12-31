@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import patch
 
 from test_source_updates import SourceFixture, SUM, W, A, op, run_lint, sha256_file
-from wikicore.conversion import save_state, state_dir, provenance_header
-from wikicore.convertresponse import compact_convert
-from wikicore.graphicsblocks import make_block
-from wikicore.ledger import parse_sources
-from wikicore.wikilog import write_sources
+from wikicore.areas.conversion.conversion import save_state, state_dir, provenance_header
+from wikicore.areas.conversion.convertresponse import compact_convert
+from wikicore.areas.conversion.graphicsblocks import make_block
+from wikicore.formats.ledger import parse_sources
+from wikicore.areas.wiki.wikilog import write_sources
 
 
 class PairFixture(SourceFixture):
@@ -29,7 +29,7 @@ class PairFixture(SourceFixture):
         md.write_text(provenance_header(self.book, self.digest) + body, encoding='utf8')
         result = dict(status='pending' if pending else 'text_complete',
                       markdown=str(md), book_dir=str(md.parent))
-        with patch('wikicore.convertops._run_text_worker', return_value=(self.work, result)):
+        with patch('wikicore.areas.conversion.convertops._run_text_worker', return_value=(self.work, result)):
             return compact_convert(self.ctx, self.book, self.digest, mode='off')
 
     def publish(self, body='Новая версия'):
@@ -100,7 +100,7 @@ class PdfTests(PairFixture):
         self.ok(self.convert(make_block('x', check, 'old')))
         asset = dict(id='x', page=1, image=str(self.root/self.book), text='', values_absent=False)
         (self.work/'assets-response.json').write_text(json.dumps(dict(assets=[asset])))
-        with patch('wikicore.graphicsredescribe.request_batch',
+        with patch('wikicore.areas.conversion.graphicsredescribe.request_batch',
                    return_value=dict(status='completed', checks=[check])):
             data = self.ok(compact_convert(self.ctx, self.book, self.digest, action='redescribe'))
         self.assertEqual(data['selected_images'], 1)

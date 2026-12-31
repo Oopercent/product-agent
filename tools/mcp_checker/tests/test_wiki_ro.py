@@ -22,13 +22,14 @@ import unittest
 from unittest.mock import patch
 
 import test_checker as T
-from wikicore import checkops as K
-from wikicore.journal import personal_path
-from wikicore import modelcodex as MC, secondopinion as S, wikiro as W
-from wikicore.config import CodexSettings, ConfigError, ModelService, Provider, load
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_bytes
-from wikicore.journal import parse_journal
+from wikicore.areas.checks import checkops as K
+from wikicore.formats.journal import personal_path
+from wikicore.external import modelcodex as MC, wikiro as W
+from wikicore.areas.checks import secondopinion as S
+from wikicore.base.config import CodexSettings, ConfigError, ModelService, Provider, load
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_bytes
+from wikicore.formats.journal import parse_journal
 
 TOOLS = Path(__file__).resolve().parents[2]
 SERVER = TOOLS / "mcp_wiki_ro" / "wiki_ro_server.py"
@@ -388,7 +389,7 @@ FLAG
 FAKE = r'''
 import json, sys
 sys.path.insert(0, %(tools)r)
-from wikicore.wikireader import WikiReader
+from wikicore.areas.wiki.wikireader import WikiReader
 SCEN = json.loads(%(scen)r)
 args = sys.argv[1:]
 sys.stdin.buffer.read()

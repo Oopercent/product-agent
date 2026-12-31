@@ -25,10 +25,10 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent.parent))
 
 import synthetic_graphics as S  # noqa: E402
-from wikicore.config import _graphics_provider, config_path, load_yaml  # noqa: E402
-from wikicore.conversionconfig import parse_conversion  # noqa: E402
-from wikicore.graphicsprovider import graphics_model  # noqa: E402
-from wikicore.graphicsrequest import request_batch  # noqa: E402
+from wikicore.base.config import _graphics_provider, config_path, load_yaml  # noqa: E402
+from wikicore.base.conversionconfig import parse_conversion  # noqa: E402
+from wikicore.areas.conversion.graphicsprovider import graphics_model  # noqa: E402
+from wikicore.areas.conversion.graphicsrequest import request_batch  # noqa: E402
 
 
 def main() -> int:

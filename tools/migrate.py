@@ -1,7 +1,7 @@
 """One-time migration on a stopped vault. Default is read-only."""
 import argparse
 from pathlib import Path
-from wikicore.split import migrate
+from wikicore.areas.web.split import migrate
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

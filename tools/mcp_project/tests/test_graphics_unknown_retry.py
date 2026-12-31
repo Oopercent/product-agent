@@ -7,9 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from wikicore.conversiongraphics import finalize_graphics
-from wikicore.paircompletion import complete_pair
-from wikicore.fsutil import sha256_file
+from wikicore.areas.conversion.conversiongraphics import finalize_graphics
+from wikicore.areas.conversion.paircompletion import complete_pair
+from wikicore.base.fsutil import sha256_file
 
 
 def make_assets(work, count):
@@ -77,8 +77,8 @@ class FinalizeTests(unittest.TestCase):
         settings = {'python': 'test', 'graphics': {'batch_size': batch_size}}
         if max_manual is not None:
             settings['graphics']['max_manual_retries'] = max_manual
-        with patch('wikicore.conversiongraphics.subprocess.run', return_value=SimpleNamespace(returncode=0)), \
-                patch('wikicore.conversiongraphics.request_batch', side_effect=gateway), \
+        with patch('wikicore.areas.conversion.conversiongraphics.subprocess.run', return_value=SimpleNamespace(returncode=0)), \
+                patch('wikicore.areas.conversion.conversiongraphics.request_batch', side_effect=gateway), \
                 patch.dict('os.environ', {'ROUTERAI_API_KEY': 'fake'}):
             return finalize_graphics(self.context, self.source, self.work, settings, 'auto', **kwargs)
 
@@ -195,7 +195,7 @@ class CompletePairTests(unittest.TestCase):
             state = {'outputs': ['raw/book.pdf.md']}
             gateway = FakeGateway(lambda ids, scope: ids[0] == 'pdf-4' and scope.name != 'manual-1')
             settings = {'graphics': {'batch_size': 3}}
-            with patch('wikicore.paircompletion.request_batch', side_effect=gateway), \
+            with patch('wikicore.areas.conversion.paircompletion.request_batch', side_effect=gateway), \
                     patch.dict('os.environ', {'ROUTERAI_API_KEY': 'fake'}):
                 first = complete_pair(ctx, state, work, settings, 'auto')
                 self.assertEqual(first['status'], 'unknown')
@@ -229,9 +229,9 @@ class CompletePairTests(unittest.TestCase):
                                     resolve_vault_rel=lambda rel, allowed, must_exist=False: root / rel)
             ctx = SimpleNamespace(vault=vault)
             gateway = FakeGateway(lambda ids, scope: scope.name == 'initial')
-            with patch('wikicore.conversiongraphics.subprocess.run', return_value=SimpleNamespace(returncode=0)), \
-                    patch('wikicore.conversiongraphics.request_batch', side_effect=gateway), \
-                    patch('wikicore.paircompletion.request_batch', side_effect=gateway), \
+            with patch('wikicore.areas.conversion.conversiongraphics.subprocess.run', return_value=SimpleNamespace(returncode=0)), \
+                    patch('wikicore.areas.conversion.conversiongraphics.request_batch', side_effect=gateway), \
+                    patch('wikicore.areas.conversion.paircompletion.request_batch', side_effect=gateway), \
                     patch.dict('os.environ', {'ROUTERAI_API_KEY': 'fake'}):
                 first = finalize_graphics(ctx, source, work, {'python': 'test'}, 'auto')
                 self.assertEqual(first['status'], 'unknown')

@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from wikicore.graphicsblocks import make_block
-from wikicore.graphicsredescribe import redescribe
-from wikicore.paths import Vault
-from wikicore.errors import OpError
-from wikicore.fsutil import sha256_file
+from wikicore.areas.conversion.graphicsblocks import make_block
+from wikicore.areas.conversion.graphicsredescribe import redescribe
+from wikicore.base.paths import Vault
+from wikicore.base.errors import OpError
+from wikicore.base.fsutil import sha256_file
 
 
 class Tests(unittest.TestCase):
@@ -25,7 +25,7 @@ class Tests(unittest.TestCase):
             (work/'assets-response.json').write_text(json.dumps({'assets':[{'id':'pdf-1','page':1,'image':'unused',
                 'text':'English','values_absent':False}]}),encoding='utf-8')
             ctx=SimpleNamespace(vault=Vault(root))
-            with patch('wikicore.graphicsredescribe.request_batch',side_effect=AssertionError('API forbidden')):
+            with patch('wikicore.areas.conversion.graphicsredescribe.request_batch',side_effect=AssertionError('API forbidden')):
                 with self.assertRaises(OpError) as error:
                     redescribe(ctx,'raw/book.pdf',{'outputs':['raw/book.pdf.md']},work,{})
             self.assertEqual(error.exception.code,'confirmation_required')

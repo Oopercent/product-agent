@@ -10,8 +10,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from wikicore import mcpheartbeat as HB
-from wikicore import secondopinion as SO
+from wikicore.entry import mcpheartbeat as HB
+from wikicore.areas.checks import secondopinion as SO
 from mcp_checker import checker_server as CS
 
 OK = {"outcome": "completed", "data": {"marker": "ok"}}

@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from wikicore.conversiongraphics import finalize_graphics
-from wikicore.fsutil import sha256_file
+from wikicore.areas.conversion.conversiongraphics import finalize_graphics
+from wikicore.base.fsutil import sha256_file
 
 
 class Tests(unittest.TestCase):
@@ -33,7 +33,7 @@ class Tests(unittest.TestCase):
                     result={'status':'completed','checks':[{'id':i['id'],'description':{'kind':'none','topic':[],'structure':[],'pattern':[]},'insertable':True} for i in items]}
                 scope.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(result));return result
             context=SimpleNamespace(vault=SimpleNamespace(root=root))
-            with patch('wikicore.conversiongraphics.subprocess.run',return_value=SimpleNamespace(returncode=0)),patch('wikicore.conversiongraphics.request_batch',side_effect=request),patch.dict('os.environ',{'ROUTERAI_API_KEY':'fake'}):
+            with patch('wikicore.areas.conversion.conversiongraphics.subprocess.run',return_value=SimpleNamespace(returncode=0)),patch('wikicore.areas.conversion.conversiongraphics.request_batch',side_effect=request),patch.dict('os.environ',{'ROUTERAI_API_KEY':'fake'}):
                 first=finalize_graphics(context,source,work,{'python':'test'},'auto')
                 self.assertEqual(first['status'],'completed_with_failures')
                 self.assertEqual(first['failed_groups'][0]['pages'],[1,2,3])

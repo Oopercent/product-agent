@@ -18,16 +18,20 @@ sys.path.insert(0, str(ROOT))
 import launch
 from mcp_checker import checker_server
 from mcp_project import project_server
-from wikicore import wikilog
-from wikicore import reviewlog
-from wikicore import approval, checkops, journal, taskops, team, wikiops
-from wikicore.mcpserver import OperationServer
-from wikicore.operations import READ, WIKI
-from wikicore.errors import run_op, OpError, Result
-from wikicore.project_base import Ctx
-from wikicore.checkerlink import LocalChecker
-from wikicore.fsutil import sha256_file
-from wikicore.lintcheck import run_lint
+from wikicore.areas.wiki import wikilog
+from wikicore.areas.checks import reviewlog
+from wikicore.areas.wiki import approval, wikiops
+from wikicore.areas.checks import checkops
+from wikicore.formats import journal
+from wikicore.areas.tasks import taskops
+from wikicore.entry import team
+from wikicore.entry.mcpserver import OperationServer
+from wikicore.entry.operations import READ, WIKI
+from wikicore.base.errors import run_op, OpError, Result
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.areas.checks.checkerlink import LocalChecker
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.lintcheck import run_lint
 
 SUM = "---\nstatus: draft\nsources: [raw/doc.md]\n---\n# Study\n\nDocument.\n"
 
@@ -171,7 +175,7 @@ class Team(unittest.TestCase):
         self.assertFalse(lint.failed, lint.findings)
 
     def test_transport(self):
-        from wikicore import gitprocess
+        from wikicore.external import gitprocess
         root = self.roots["First"]
         repo = team.Repo(root, self.env("First"))
         hook = root / ".git/hooks/pre-push"
@@ -201,7 +205,7 @@ class Team(unittest.TestCase):
         self.assertFalse((root / "escaped").exists())
 
     def test_pdf_removal(self):
-        from wikicore.conversion import provenance_header
+        from wikicore.areas.conversion.conversion import provenance_header
         root = self.roots["First"]
         for stem in ("mine", "other"):
             path = "raw/" + stem + ".pdf"
@@ -410,7 +414,7 @@ import asyncio
 import sys
 from pathlib import Path
 from mcp_checker import checker_server
-from wikicore.checkops import CheckerCtx
+from wikicore.areas.checks.checkops import CheckerCtx
 root = Path(sys.argv[1])
 server = checker_server.build_server(CheckerCtx(root, root / "workspace/config/lint.yaml"))
 params = dict(scope="ingest", target_id=sys.argv[2], owner_statement="Extend")
@@ -533,7 +537,8 @@ class LocalRemoval(unittest.TestCase):
             self.assertIn("source_remove", sample()["warnings"])
 
     def test_epub(self):
-        from wikicore import conversion, ledger
+        from wikicore.areas.conversion import conversion
+        from wikicore.formats import ledger
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             launch.new_base(root, ROOT, [])
@@ -561,7 +566,7 @@ class LocalRemoval(unittest.TestCase):
 
     def test_transfer(self):
         from types import SimpleNamespace
-        from wikicore import taskops
+        from wikicore.areas.tasks import taskops
         ing = SimpleNamespace(ingest_id="I", begin={"task_id": "T"}, finished=None, cancelled=True)
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             page = Path(folder) / "SUM-0001-study.md"
@@ -572,7 +577,7 @@ class LocalRemoval(unittest.TestCase):
                                   page_path=lambda name, **kwargs: page)
             args = (ctx, "T", SimpleNamespace(level="L1"), dict(path=spec.name, sha256=sha256_file(spec)),
                     None, [dict(page=page.name, sha256=sha256_file(page))])
-            with patch("wikicore.ledger.ingest_states", return_value={"I": ing}), \
+            with patch("wikicore.formats.ledger.ingest_states", return_value={"I": ing}), \
                     patch.object(taskops, "_result_file", return_value=(spec.name, sha256_file(spec))), \
                     patch.object(taskops, "_task_path", return_value=spec):
                 taskops._check_transfer(*args)
@@ -582,7 +587,7 @@ class LocalRemoval(unittest.TestCase):
                 self.assertEqual(err.exception.code, "operation_incomplete")
 
     def test_collision(self):
-        from wikicore import journal
+        from wikicore.formats import journal
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             path = Path(folder) / "verdicts/journal.jsonl"
             rid = "RV-270101-001-abcd"
@@ -609,7 +614,8 @@ class LocalRemoval(unittest.TestCase):
             self.assertEqual(journal.parse_journal(path).records[-1]["retry_receipt"]["review_id"], alias)
 
     def test_mixed_and_approved(self):
-        from wikicore import approval, ledger
+        from wikicore.areas.wiki import approval
+        from wikicore.formats import ledger
         tmp = tempfile.TemporaryDirectory(dir=ROOT)
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)

@@ -14,8 +14,9 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from wikicore import fsutil, split, web_page, web_record_store, web_search as search
-from wikicore.errors import OpError
+from wikicore.base import fsutil
+from wikicore.areas.web import split, web_page, web_record_store, web_search as search
+from wikicore.base.errors import OpError
 
 TASK = "T-260101-001"
 ANSWER = "Содержимое платного ответа"
@@ -222,7 +223,7 @@ class Dependencies(unittest.TestCase):
                     names.append(node.module)
                 parts = {part for name in names for part in name.split(".")}
                 where = f"{rel}:{node.lineno}"
-                if rel.as_posix() != "wikicore/fsutil.py":
+                if rel.as_posix() != "wikicore/base/fsutil.py":
                     self.assertFalse(parts & {"msvcrt", "fcntl"}, where)
                 if rel.parts[0] == "wikicore":
                     self.assertFalse(parts & servers, where)

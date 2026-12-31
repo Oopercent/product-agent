@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from wikicore.epublinks import prepare_html, rewrite_target, transform_ast, validate_bundle
-from wikicore.convertops import convert
-from wikicore.errors import run_op
-from wikicore.project_base import Ctx
-from wikicore.fsutil import sha256_file
+from wikicore.formats.epublinks import prepare_html, rewrite_target, transform_ast, validate_bundle
+from wikicore.areas.conversion.convertops import convert
+from wikicore.base.errors import run_op
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.base.fsutil import sha256_file
 
 
 class Links(unittest.TestCase):
@@ -104,7 +104,7 @@ class Links(unittest.TestCase):
                     md.write_text('TEXT', encoding='utf-8')
                     Path(args[3]).write_text(json.dumps({'status': 'text_complete', 'markdown': str(md)}))
                     return SimpleNamespace(returncode=0)
-                with patch('wikicore.convertops.subprocess.run', side_effect=worker), patch('wikicore.conversiongraphics.finalize_graphics', return_value={'status': status, 'selected_images': 0}):
+                with patch('wikicore.areas.conversion.convertops.subprocess.run', side_effect=worker), patch('wikicore.areas.conversion.conversiongraphics.finalize_graphics', return_value={'status': status, 'selected_images': 0}):
                     response = run_op(convert, ctx, 'raw/test.pdf', sha256_file(source), mode='all')
                 self.assertEqual(response['data']['status'], status, response)
 

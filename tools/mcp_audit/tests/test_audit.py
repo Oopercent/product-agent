@@ -13,11 +13,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parents[1]
 from mcp_audit.audit_server import build_server
-from mcp_audit.auditops import Audit
-from mcp_audit.common import Settings, Store, digest
-from mcp_audit.checker import UsagePost
-from mcp_audit.report import case_id
-from wikicore.config import ModelService, Provider
+from wikicore.areas.audit.auditops import Audit
+from wikicore.areas.audit.common import Settings, Store, digest
+from wikicore.areas.audit.checker import UsagePost
+from wikicore.areas.audit.report import case_id
+from wikicore.base.config import ModelService, Provider
 
 import tempfile  # noqa: E402
 
@@ -284,7 +284,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.model.calls, 5)
 
     def test_invalid_grade_sets(self):
-        from mcp_audit.checker import parse_grades
+        from wikicore.areas.audit.checker import parse_grades
         from types import SimpleNamespace
         good = [{"question_id": q, "grade": "верно", "reason": "ответ совпал"} for q in ("1", "2")]
         for rows in ([good[0]] * 2, good[:1], [good[0], {**good[1], "reason": "   "}]):
@@ -339,8 +339,8 @@ class Tests(unittest.TestCase):
 
     def test_06_provenance_tables_model_and_metrics(self):
         from dataclasses import replace
-        from mcp_audit.common import usage_record
-        from mcp_audit.checker import costs
+        from wikicore.areas.audit.common import usage_record
+        from wikicore.areas.audit.checker import costs
         original = self.root / "raw/book.pdf"
         original.write_bytes(b"synthetic original, not a PDF for conversion")
         sha = __import__("hashlib").sha256(original.read_bytes()).hexdigest()
@@ -408,13 +408,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(before, after)
         piece = self.call("read", iteration, source="raw/source-3.md")
         self.assertTrue(piece["content"][0]["text"].startswith("# Источник"))
-        from wikicore.extract import normalize_ws
+        from wikicore.formats.extract import normalize_ws
         self.assertNotEqual(normalize_ws("é"), normalize_ws("é"))
         self.assertNotEqual(normalize_ws("**5,07**"), normalize_ws("5.07"))
 
     def test_09_failure_stages(self):
         from unittest.mock import patch
-        from wikicore.errors import OpError
+        from wikicore.base.errors import OpError
         source = "raw/source-2.md"
         for label, fail_stage in (("preflight", "evidence_pages"), ("intent", "intent_save"),
                                   ("transport", "model_call"), ("response", "response_save"),
@@ -432,9 +432,9 @@ class Tests(unittest.TestCase):
                 return original(obj, name, value, create)
             old_calls = self.model.calls
             if label == "preflight":
-                context = patch("mcp_audit.checker.source_pages", side_effect=OpError("not_found", "SECRET", "SECRET"))
+                context = patch("wikicore.areas.audit.checker.source_pages", side_effect=OpError("not_found", "SECRET", "SECRET"))
             elif label == "transport":
-                context = patch("mcp_audit.checker.modelcall.chat", side_effect=RuntimeError("SECRET"))
+                context = patch("wikicore.areas.audit.checker.modelcall.chat", side_effect=RuntimeError("SECRET"))
             else:
                 context = patch.object(Store, "write", failing_write)
             with context:
@@ -492,7 +492,7 @@ class Tests(unittest.TestCase):
         page.unlink()
         store = self.new_case("cannot-save-diagnostics")
         old_calls = self.model.calls
-        with patch("mcp_audit.checker.source_pages", side_effect=RuntimeError("SECRET")), \
+        with patch("wikicore.areas.audit.checker.source_pages", side_effect=RuntimeError("SECRET")), \
              patch.object(Store, "write", side_effect=OSError("SECRET")):
             result = self.audit.result("check_answers", "cannot-save-diagnostics", {"source": "raw/source-2.md", "answers": self.answers("raw/source-2.md")})
         self.assertFalse(result["diagnostics"]["diagnostics_saved"])
@@ -512,7 +512,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.call("check_answers", "not-sent", source=source, answers=self.answers(source))["valid"])
         store = self.new_case("parse-crash")
         old_calls = self.model.calls
-        with patch("mcp_audit.checker.parse_grades", side_effect=RuntimeError("SECRET")):
+        with patch("wikicore.areas.audit.checker.parse_grades", side_effect=RuntimeError("SECRET")):
             result = self.audit.result("check_answers", "parse-crash", {"source": source, "answers": self.answers(source)})
         self.assertEqual(result["diagnostics"]["send_state"], "received")
         self.assertEqual(store.records("calls")[0]["status"], "received")
@@ -523,7 +523,7 @@ class Tests(unittest.TestCase):
 
     def test_12_other_source_coverage(self):
         from copy import deepcopy
-        from mcp_audit.report import render_report
+        from wikicore.areas.audit.report import render_report
         source = "raw/coverage.md"
         (self.root / source).write_text("# Источник\nФормула: A-B. Границы: -100 и +100.\n", encoding="utf-8")
         related = "SUM-0090-coverage.md"
@@ -608,7 +608,7 @@ class Tests(unittest.TestCase):
 
     def test_13_resume_incomplete_batch(self):
         from copy import deepcopy
-        from mcp_audit.report import render_report
+        from wikicore.areas.audit.report import render_report
         source = "raw/source-2.md"
         iteration = "resume-incomplete"
         store = self.new_case(iteration)

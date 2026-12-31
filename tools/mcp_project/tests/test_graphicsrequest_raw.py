@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from wikicore.graphicsrequest import request_batch
+from wikicore.areas.conversion.graphicsrequest import request_batch
 
 
 class Tests(unittest.TestCase):

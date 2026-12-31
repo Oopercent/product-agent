@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wikicore.conversion import commit_unit, pair_status, read_units, save_state
+from wikicore.areas.conversion.conversion import commit_unit, pair_status, read_units, save_state
 
 
 class ConversionStateTests(unittest.TestCase):

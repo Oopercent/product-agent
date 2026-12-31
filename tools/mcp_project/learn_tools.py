@@ -4,10 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal
 
-from wikicore import learn
-from wikicore.errors import run_op
-from wikicore.operations import READ, WRITE
-from wikicore.project_base import Ctx
+from wikicore.areas.learn import learn
+from wikicore.base.errors import run_op
+from wikicore.entry.operations import READ, WRITE
+from wikicore.areas.wiki.project_base import Ctx
 
 
 def register(tool: Callable, ctx: Ctx) -> None:

@@ -7,7 +7,7 @@ post(url, json=..., ...). Тесты подставляют post, который
 """
 from __future__ import annotations
 
-from wikicore.errors import OpError
+from wikicore.base.errors import OpError
 
 
 class CheckerClient:

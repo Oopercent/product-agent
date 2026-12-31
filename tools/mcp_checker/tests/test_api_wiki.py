@@ -7,12 +7,12 @@ import httpx
 import result_fixture as probe
 import tempfile
 from pathlib import Path
-from wikicore.secondopinion import second_opinion
-from wikicore.config import ModelService, Provider
-from wikicore.errors import run_op
-from wikicore import checkops as K
-from wikicore.apitools import conversation
-from wikicore.modelcodex import WikiRoSpec
+from wikicore.areas.checks.secondopinion import second_opinion
+from wikicore.base.config import ModelService, Provider
+from wikicore.base.errors import run_op
+from wikicore.areas.checks import checkops as K
+from wikicore.areas.checks.apitools import conversation
+from wikicore.external.modelcodex import WikiRoSpec
 
 
 
@@ -100,8 +100,8 @@ class Api(unittest.TestCase):
         self.assertNotIn("tools", self.calls[1])
 
     def test_other_profiles(self):
-        from wikicore.consult import codex_consult
-        from wikicore.secondopinion import second_opinion
+        from wikicore.areas.checks.consult import codex_consult
+        from wikicore.areas.checks.secondopinion import second_opinion
         self.ctx.model.extra.update(consult_enabled=True, second_opinion_wiki_tools=True)
         for fn, body in [(second_opinion, dict(findings=[], limitations=[])),
                          (codex_consult, dict(answer="Готово", claims=[], limitations=[], open_questions=[]))]:

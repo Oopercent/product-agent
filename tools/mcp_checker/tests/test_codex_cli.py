@@ -13,11 +13,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-from wikicore import modelcodex as MC
-from wikicore.config import CodexSettings, ConfigError, ModelService, Provider, load
-from wikicore.modelcall import chat, estimate_request_tokens, parse_json_diagnostic
-from wikicore.reviewschema import review_schema_error
-from wikicore.secondopinion import SECOND_OPINION_SCHEMA
+from wikicore.external import modelcodex as MC
+from wikicore.base.config import CodexSettings, ConfigError, ModelService, Provider, load
+from wikicore.areas.checks.modelcall import chat, estimate_request_tokens, parse_json_diagnostic
+from wikicore.formats.reviewschema import review_schema_error
+from wikicore.areas.checks.secondopinion import SECOND_OPINION_SCHEMA
 
 FAKE = r'''
 import json, os, subprocess, sys, time
@@ -421,7 +421,7 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(reply.usage, usage)
 
     def test_strict_schema(self):
-        from mcp_audit.instructions import GRADES_SCHEMA
+        from wikicore.areas.audit.instructions import GRADES_SCHEMA
 
         def check(s, path="$"):
             types = s["type"] if isinstance(s["type"], list) else [s["type"]]
@@ -503,7 +503,7 @@ services:
             cfg.write_text(base, encoding="utf-8")
             audit = self.dir / "audit.yaml"
             audit.write_text(f"schema_version: 1\nprovider_profile: '{cfg}'\n", encoding="utf-8")
-            from mcp_audit.common import load_settings
+            from wikicore.areas.audit.common import load_settings
             st = load_settings(audit)
             self.assertEqual((st.model, st.service.provider.protocol),
                              ("gpt-6.2-astra", "codex_cli"))

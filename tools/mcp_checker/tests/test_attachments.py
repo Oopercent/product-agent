@@ -60,19 +60,21 @@ def audit(event, args):
 
 sys.addaudithook(audit)
 
-from wikicore import wikilog
-from wikicore import catalog, checkops as K, wikiops as W, ledger, project_base  # noqa: E402
-from wikicore.attachments import AttachmentResolver, ATTACHMENT_LIMITATION  # noqa: E402
-from wikicore.errors import run_op  # noqa: E402
-from wikicore.fsutil import sha256_file  # noqa: E402
-from wikicore.reviewlog import append
-from wikicore.journal import parse_journal  # noqa: E402
-from wikicore.lintrules import Rules  # noqa: E402
-from wikicore.lintcheck import run_lint  # noqa: E402
-from wikicore.lintversion import LINT_REVISION  # noqa: E402
-from wikicore.markdown import PAGE_RE, parse_page  # noqa: E402
+from wikicore.areas.wiki import wikilog
+from wikicore.formats import catalog, ledger  # noqa: E402
+from wikicore.areas.checks import checkops as K  # noqa: E402
+from wikicore.areas.wiki import wikiops as W, project_base  # noqa: E402
+from wikicore.formats.attachments import AttachmentResolver, ATTACHMENT_LIMITATION  # noqa: E402
+from wikicore.base.errors import run_op  # noqa: E402
+from wikicore.base.fsutil import sha256_file  # noqa: E402
+from wikicore.areas.checks.reviewlog import append
+from wikicore.formats.journal import parse_journal  # noqa: E402
+from wikicore.formats.lintrules import Rules  # noqa: E402
+from wikicore.areas.wiki.lintcheck import run_lint  # noqa: E402
+from wikicore.formats.lintversion import LINT_REVISION  # noqa: E402
+from wikicore.formats.markdown import PAGE_RE, parse_page  # noqa: E402
 from testsupport.checker_stub import CheckerClient  # noqa: E402
-from wikicore.project_base import Ctx  # noqa: E402
+from wikicore.areas.wiki.project_base import Ctx  # noqa: E402
 
 RULES = Rules(PAGE_RE, {k: ["draft", "superseded"] for k in
                        ("DEF", "CON", "ENT", "SUM", "CMP", "SYN")}, {"DEF"},
@@ -134,10 +136,10 @@ def tests():
         "raw/a/spec.md", "raw/a/other.md"])[0] == "raw/a/seq_base.png")
     check("escape rejected", "выходит за raw" in r.resolve("../../outside.png", ["raw/a/spec.md"])[1])
     check("absolute rejected", "недопустимый" in r.resolve("C\x3a/outside.png", [])[1])
-    with patch("wikicore.attachments.os.walk", side_effect=PermissionError("test")):
+    with patch("wikicore.formats.attachments.os.walk", side_effect=PermissionError("test")):
         check("incomplete scan cannot claim unique", "не удалось проверить" in
               AttachmentResolver(root).resolve("seq_base.png", [])[1])
-    with patch("wikicore.attachments.is_link_or_junction", side_effect=lambda p: p.name == "seq_base.png"):
+    with patch("wikicore.formats.attachments.is_link_or_junction", side_effect=lambda p: p.name == "seq_base.png"):
         check("junction target rejected", "junction" in
               AttachmentResolver(root).resolve("raw/a/seq_base.png", [])[1])
     check("relative without sources missing", "не найдено" in r.resolve("./seq_base.png", [])[1])

@@ -18,16 +18,17 @@ from unittest.mock import patch
 
 import test_checker as T
 from test_wiki_ro import PAGE, TOOLS, make_root
-from wikicore import checkops as K, consult as C, modelcodex as MC, secondopinion as S
-from wikicore import wikiro as W
-from wikicore.config import CodexSettings, ModelService, Provider
-from wikicore.errors import run_op
-from wikicore.journal import parse_journal
+from wikicore.areas.checks import checkops as K, consult as C, secondopinion as S
+from wikicore.external import modelcodex as MC
+from wikicore.external import wikiro as W
+from wikicore.base.config import CodexSettings, ModelService, Provider
+from wikicore.base.errors import run_op
+from wikicore.formats.journal import parse_journal
 
 FAKE = r'''
 import json, sys
 sys.path.insert(0, %(tools)r)
-from wikicore.wikireader import WikiReader
+from wikicore.areas.wiki.wikireader import WikiReader
 SCEN = json.loads(%(scen)r)
 args = sys.argv[1:]
 stdin = sys.stdin.buffer.read().decode("utf-8")

@@ -4,10 +4,10 @@ import unittest
 from pathlib import Path
 
 from test_approval_tasks import DECISION, DEF, RULES, SUM
-from wikicore import approval
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.project_base import Ctx
+from wikicore.areas.wiki import approval
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.project_base import Ctx
 
 
 class ApprovalDiagnostics(unittest.TestCase):

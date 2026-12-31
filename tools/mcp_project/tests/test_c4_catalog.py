@@ -7,13 +7,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wikicore import diagrams
-from wikicore import approval, c4model, c4publish, catalog, checkops, plantuml, wikiops
-from wikicore.checkerlink import LocalChecker
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.lintcheck import run_lint
-from wikicore.project_base import Ctx
+from wikicore.formats import diagrams
+from wikicore.areas.wiki import approval, c4publish, plantuml, wikiops
+from wikicore.formats import c4model, catalog
+from wikicore.areas.checks import checkops
+from wikicore.areas.checks.checkerlink import LocalChecker
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.lintcheck import run_lint
+from wikicore.areas.wiki.project_base import Ctx
 
 HERE = Path(__file__).resolve().parent
 RULES = vault_rules()
@@ -258,7 +260,7 @@ class Acceptance(unittest.TestCase):
             self.assertTrue(all(path.read_bytes() == data for path, data in old.items()))
             self.assertFalse(self.ctx.sources_path.exists())
             self.assertFalse(self.ok(wikiops.ingest_status, iid)["finished"])
-        with patch("wikicore.c4views.generate", side_effect=OSError("interrupted generation")):
+        with patch("wikicore.formats.c4views.generate", side_effect=OSError("interrupted generation")):
             result = run_op(wikiops.ingest_finish, self.ctx, iid)
         self.assertEqual(result["error"]["code"], "operation_incomplete")
         self.assertEqual(result["error"]["object"]["available_generation"], sha256_file(self.wiki / "graph.json"))

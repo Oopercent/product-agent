@@ -221,7 +221,7 @@ class SetupTests(unittest.TestCase):
                     AGENT_PYTHON=sys.executable, AGENT_CHECKS="off",
                     AGENT_EXTENSION_URL="https://example.invalid/mcp", AGENT_EXTENSION_KEY_ENV="DEMO_KEY")
         with patch.dict(os.environ, DEMO_KEY="temporary-secret"), patch("builtins.print"):
-            with patch("wikicore.extension.discover", return_value={"read": True, "update": False}):
+            with patch("wikicore.external.extension.discover", return_value={"read": True, "update": False}):
                 launch.setup(self.agent, self.agent / "base", data)
             perms = launch.read(self.local)["permissions"]
             headers = launch.read(self.agent / ".mcp.json")["mcpServers"]["extension"]["headers"]
@@ -230,7 +230,7 @@ class SetupTests(unittest.TestCase):
             self.assertIn("mcp__extension__update", perms["ask"])
             files = {f: f.read_bytes() for f in self.agent.rglob("*.json")}
             self.assertFalse(any(b"temporary-secret" in data for data in files.values()))
-            with patch("wikicore.extension.discover", side_effect=TimeoutError), self.assertRaises(SystemExit):
+            with patch("wikicore.external.extension.discover", side_effect=TimeoutError), self.assertRaises(SystemExit):
                 launch.setup(self.agent, self.agent / "base", data)
             for path, content in files.items():
                 self.assertEqual(content, path.read_bytes())

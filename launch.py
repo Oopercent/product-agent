@@ -18,7 +18,7 @@ import re
 import shutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
-from wikicore.legacy import OLD_FIELDS
+from wikicore.base.legacy import OLD_FIELDS
 
 REQUIRED = ("KNOWLEDGE_ROOT", "AGENT_ROOT", "AGENT_CONFIG", "AGENT_AUDIT_CONFIG", "AGENT_PYTHON")
 OPTIONAL = ("AGENT_JAVA", "AGENT_PLANTUML_JAR", "AGENT_GRAPHVIZ_DOT", "AGENT_PANDOC",
@@ -57,11 +57,11 @@ def settings(path):
 def new_base(root, agent, args):
     if args not in ([], ["--example"]):
         sys.exit("new-base [--example]")
-    from wikicore.paths import mac_metadata
+    from wikicore.base.paths import mac_metadata
     if root.exists() and (not root.is_dir() or any(
             not mac_metadata(p.name) or not p.is_file() or p.is_symlink() for p in root.iterdir())):
         sys.exit("KNOWLEDGE_ROOT: нужна пустая папка, ничего не изменено")
-    from wikicore import catalog, ledger, lintrules
+    from wikicore.formats import catalog, ledger, lintrules
     cfg = agent / "config"
     rules = lintrules.load_rules(cfg / "lint.yaml")
     for name in ("wiki", "raw", "workspace"):
@@ -201,10 +201,10 @@ def setup(agent, root, data, machine=None):
         connections[name] = dict(type="stdio", command=spec["command"],
                                  args=[*spec["args"][:-1], str((ext / spec["args"][-1]).resolve(strict=True))])
     if "AGENT_EXTENSION_URL" in data:
-        from wikicore.extension import connection
+        from wikicore.external.extension import connection
         connection(data, perms, active, connections)
     if "KNOWLEDGE_GIT_URL" in data:
-        from wikicore.team import configure
+        from wikicore.entry.team import configure
         configure(root, data)
     old_dirs = previous.get("additionalDirectories")
     if old_dirs is None:

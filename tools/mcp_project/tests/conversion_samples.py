@@ -12,11 +12,9 @@ from zipfile import ZipFile
 import pymupdf
 
 from synthetic_graphics import bar_chart
-from wikicore.config import load
-from wikicore.conversion import worker_env
-from wikicore.fsutil import sha256_file
-
-PROJECT = Path(__file__).resolve().parents[1]
+from wikicore.base.config import load
+from wikicore.areas.conversion.conversion import WORKERS_DIR, worker_env
+from wikicore.base.fsutil import sha256_file
 
 
 class ConversionCase(unittest.TestCase):
@@ -72,7 +70,7 @@ class ConversionCase(unittest.TestCase):
         return path
 
     def worker(self, source, work, **limits):
-        worker = PROJECT / f"{source.suffix[1:]}_conversion_worker.py"
+        worker = WORKERS_DIR / f"{source.suffix[1:]}_conversion_worker.py"
         work.mkdir(parents=True, exist_ok=True)
         request = {"source": str(source), "work_dir": str(work),
                    "original_path": source.relative_to(self.root).as_posix(),

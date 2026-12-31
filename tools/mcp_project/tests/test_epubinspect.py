@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from wikicore.epubinspect import inspect_epub
+from wikicore.formats.epubinspect import inspect_epub
 
 CONTAINER = '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'
 OPF = '''<package><metadata><title>Test</title><creator>Author</creator></metadata>

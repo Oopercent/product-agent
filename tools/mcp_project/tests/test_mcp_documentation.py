@@ -7,7 +7,7 @@ from mcp_checker import checker_server
 from mcp_audit import audit_server
 from mcp_project import project_server
 from mcp_web_search import web_search_server
-from wikicore import wikiroserver as wikiro
+from wikicore.entry import wikiroserver as wikiro
 
 
 TOOLS = Path(__file__).resolve().parents[2]

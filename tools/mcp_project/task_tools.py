@@ -10,10 +10,10 @@ from typing import Literal
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
-from wikicore import taskops
-from wikicore.errors import run_op
-from wikicore.operations import EXTERNAL, READ, WRITE, Sync
-from wikicore.project_base import Ctx
+from wikicore.areas.tasks import taskops
+from wikicore.base.errors import run_op
+from wikicore.entry.operations import EXTERNAL, READ, WRITE, Sync
+from wikicore.areas.wiki.project_base import Ctx
 
 
 def register(tool: Callable, ctx: Ctx) -> None:

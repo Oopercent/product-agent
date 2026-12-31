@@ -13,11 +13,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-from wikicore.errors import OpError, run_op  # noqa: E402
-from wikicore import wikilog
-from wikicore import lines as L  # noqa: E402
-from wikicore import paths as P  # noqa: E402
-from wikicore import fsutil as F  # noqa: E402
+from wikicore.base.errors import OpError, run_op  # noqa: E402
+from wikicore.areas.wiki import wikilog
+from wikicore.formats import lines as L  # noqa: E402
+from wikicore.base import paths as P  # noqa: E402
+from wikicore.base import fsutil as F  # noqa: E402
 
 FAILS: list[str] = []
 COUNT = 0
@@ -177,8 +177,8 @@ def test_fs(tmp: Path):
     ok = all(order[k][0] == "in" and order[k + 1] == ("out", order[k][1])
              for k in range(0, len(order), 2))
     check("thread lock serial", ok and len(order) == 8, str(order))
-    code = ("from wikicore import fsutil as F; "
-            "from wikicore.errors import OpError\n"
+    code = ("from wikicore.base import fsutil as F; "
+            "from wikicore.base.errors import OpError\n"
             "from pathlib import Path\n"
             "try:\n"
             "    with F.file_lock(Path(r'%s'), timeout=0.5): print('GOT')\n"
@@ -212,7 +212,7 @@ def test_run_op():
 
 
 def test_ledger(tmp: Path):
-    from wikicore import ledger as G
+    from wikicore.formats import ledger as G
     d = tmp / 'led'
     d.mkdir()
     log = d / 'log.md'
@@ -262,8 +262,8 @@ def test_ledger(tmp: Path):
 
 
 def test_catalog(tmp: Path):
-    from wikicore import catalog as K
-    from wikicore import lintrules as R
+    from wikicore.formats import catalog as K
+    from wikicore.formats import lintrules as R
     rules = R.load_rules(vault_rules())
     w = tmp / 'cat' / 'wiki'
     w.mkdir(parents=True)
@@ -359,7 +359,7 @@ def test_config(tmp: Path):
 
 
 def _test_config(tmp: Path):
-    from wikicore import config as C
+    from wikicore.base import config as C
     p = tmp / 'servers.yaml'
     base = CFG.replace('@ROOT@', str(tmp))
     p.write_text(base, encoding='utf-8')

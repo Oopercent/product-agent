@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parents[1]
-from mcp_audit.common import load_settings
-from mcp_audit.discovery import discover_sources
-from wikicore.fsutil import atomic_replace, sha256_file
+from wikicore.areas.audit.common import load_settings
+from wikicore.areas.audit.discovery import discover_sources
+from wikicore.base.fsutil import atomic_replace, sha256_file
 
 ROOT = Path(os.environ["KNOWLEDGE_ROOT"])
 AGENT = Path(os.environ["AGENT_ROOT"])

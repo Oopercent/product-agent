@@ -8,11 +8,11 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS / "mcp_checker/tests"))
 import check_codex_wiki_ro as fixture
-from mcp_audit.auditops import Audit
-from mcp_audit import instructions as checker
-from mcp_audit.instructions import GRADES_SCHEMA
-from mcp_audit.common import Settings
-from wikicore.modelcodex import strict_output_schema
+from wikicore.areas.audit.auditops import Audit
+from wikicore.areas.audit import instructions as checker
+from wikicore.areas.audit.instructions import GRADES_SCHEMA
+from wikicore.areas.audit.common import Settings
+from wikicore.external.modelcodex import strict_output_schema
 
 
 def exercise(root, service):

@@ -79,13 +79,13 @@ def check_package(agent, tmp, original, binary):
     first = tools / "mcp_checker/tests/check_codex_instructions.py"
     result = run(first)
     assert repr(candidate) in result and result[-1] == "OK"
-    module = tools / "wikicore/modelcodex.py"
+    module = tools / "wikicore/external/modelcodex.py"
     with module.open("a") as out:
         print(f"\nVERIFIED_CLI.add({candidate!r})", file=out)
     wrapper = """
 import os, runpy, sys
 from dataclasses import replace
-from wikicore import modelcodex as cli
+from wikicore.external import modelcodex as cli
 original = cli.find_codex
 def pinned(settings):
     path = os.environ['AGENT_CODEX']

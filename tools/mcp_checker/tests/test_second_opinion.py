@@ -9,13 +9,14 @@ import unittest
 from unittest.mock import patch
 
 import test_checker as T
-from wikicore import materials
-from wikicore import checkops as K
-from wikicore.journal import personal_path
-from wikicore import secondopinion as S, taskops
-from wikicore.errors import run_op
-from wikicore.journal import parse_journal
-from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
+from wikicore.areas.checks import materials
+from wikicore.areas.checks import checkops as K
+from wikicore.formats.journal import personal_path
+from wikicore.areas.checks import secondopinion as S
+from wikicore.areas.tasks import taskops
+from wikicore.base.errors import run_op
+from wikicore.formats.journal import parse_journal
+from wikicore.formats.taskmodel import Card, SEC_RESULT, content_sha256
 
 STATEMENT = "Запроси второе мнение по плану"
 
@@ -319,7 +320,7 @@ class SecondOpinionTests(unittest.TestCase):
                                        "Разрешаю")), "invalid_argument")
 
     def test_legacy_plan_review_readable(self):
-        from wikicore.reviewlog import append
+        from wikicore.areas.checks.reviewlog import append
         st = parse_journal(self.ctx.journal_path)
         rid = "RV-20000101-001"
         append(self.ctx.journal_path, st, [

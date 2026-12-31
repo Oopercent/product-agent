@@ -2,12 +2,12 @@
 import unittest
 from pathlib import Path
 
-from conversion_samples import ConversionCase, PROJECT
-from wikicore.convertops import convert
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.project_base import Ctx
-from wikicore import approval, wikiops
+from conversion_samples import ConversionCase
+from wikicore.areas.conversion.convertops import convert
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.areas.wiki import approval, wikiops
 from test_project import RULES, SUM, FakeChecker
 from testsupport.checker_stub import CheckerClient
 

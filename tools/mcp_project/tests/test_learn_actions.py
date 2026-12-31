@@ -10,9 +10,9 @@ from unittest.mock import patch
 import yaml
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore import learn as D, learn_actions as S, learn_store
-from wikicore.errors import run_op
-from wikicore.paths import Vault
+from wikicore.areas.learn import learn as D, learn_actions as S, learn_store
+from wikicore.base.errors import run_op
+from wikicore.base.paths import Vault
 
 
 class Actions(unittest.TestCase):

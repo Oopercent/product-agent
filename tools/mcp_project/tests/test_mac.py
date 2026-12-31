@@ -11,14 +11,15 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from testsupport.paths import vault_rules
-from wikicore import taskops, catalog
-from wikicore.attachments import AttachmentResolver
-from wikicore.config import abs_path as _abs_path
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_file
-from wikicore.wikilog import write_sources
-from wikicore.project_base import Ctx
-from wikicore.wikiops import source_scan
+from wikicore.areas.tasks import taskops
+from wikicore.formats import catalog
+from wikicore.formats.attachments import AttachmentResolver
+from wikicore.base.config import abs_path as _abs_path
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_file
+from wikicore.areas.wiki.wikilog import write_sources
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.areas.wiki.wikiops import source_scan
 
 
 class MacTests(unittest.TestCase):

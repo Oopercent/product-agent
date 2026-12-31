@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from conversion_samples import ConversionCase
-from wikicore.conversiongraphics import finalize_graphics
+from wikicore.areas.conversion.conversiongraphics import finalize_graphics
 
 
 def response(url, **kwargs):

@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from wikicore import taskops as T
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_bytes
-from wikicore.lines import split_lines
-from wikicore.project_base import Ctx
-from wikicore.taskmodel import CARD_NAME, SEC_CONFIRM, SEC_RESULT, SERVER_MARK, Card
+from wikicore.areas.tasks import taskops as T
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_bytes
+from wikicore.formats.lines import split_lines
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.formats.taskmodel import CARD_NAME, SEC_CONFIRM, SEC_RESULT, SERVER_MARK, Card
 
 RULES = vault_rules()
 PROGRESS = "Оставшаяся работа, блокеры и следующий шаг"

@@ -1,6 +1,6 @@
 """MCP-сервер поиска, сохранения результатов и чтения страниц первоисточников.
 
-Конфигурация: servers.yaml, раздел services.web_search (wikicore.config.load("web_search")):
+Конфигурация: servers.yaml, раздел services.web_search (wikicore.base.config.load("web_search")):
 провайдер (URL, имя переменной с ключом), API-id модели, generation, таймаут,
 verified_filters. Путь к файлу — переменная AGENT_CONFIG:
 <agent>/config/servers.yaml. Записи: <storage.root>/workspace/web_search_personal/.
@@ -14,9 +14,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from wikicore import web_page as WP
-from wikicore.web_record_store import RecordStore
-from wikicore.web_search import (
+from wikicore.areas.web import web_page as WP
+from wikicore.areas.web.web_record_store import RecordStore
+from wikicore.areas.web.web_search import (
     WebSettings, page_fetch, record_check, record_read, search_and_record,
 )
 
@@ -75,11 +75,11 @@ not_found — статус «подтверждено» по этой стран
 
 def build_server(store: RecordStore | None = None, settings: WebSettings | None = None,
                  *, post=None, page_client=None, resolver=None):
-    from wikicore.mcpserver import OperationServer
-    from wikicore.operations import EXTERNAL, READ
+    from wikicore.entry.mcpserver import OperationServer
+    from wikicore.entry.operations import EXTERNAL, READ
 
     if store is None or settings is None:
-        from wikicore import config as wconfig
+        from wikicore.base import config as wconfig
         cfg = wconfig.load("web_search")
         settings = settings or WebSettings.from_config(cfg)
         store = store or RecordStore(Path(cfg.root))
@@ -119,6 +119,6 @@ def build_server(store: RecordStore | None = None, settings: WebSettings | None 
 
 
 if __name__ == "__main__":
-    from wikicore.config import runtime
+    from wikicore.base.config import runtime
     runtime()
     build_server().run()

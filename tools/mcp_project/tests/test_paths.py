@@ -19,7 +19,7 @@ def main():
     for name in names.decode("utf8").split("\0"):
         path = ROOT / name
         if not name or not path.is_file() or name in {
-                "tools/wikicore/legacy.py", "tools/mcp_project/tests/test_legacy.py"}:
+                "tools/wikicore/base/legacy.py", "tools/mcp_project/tests/test_legacy.py"}:
             continue
         data = path.read_bytes()
         encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf8"

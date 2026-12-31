@@ -7,13 +7,13 @@ from pathlib import Path
 
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore import taskops
-from wikicore.errors import run_op
-from wikicore.fsutil import sha256_bytes
-from wikicore.reviewlog import append
-from wikicore.journal import parse_journal
-from wikicore.project_base import Ctx
-from wikicore.taskmodel import Card, SEC_RESULT, content_sha256
+from wikicore.areas.tasks import taskops
+from wikicore.base.errors import run_op
+from wikicore.base.fsutil import sha256_bytes
+from wikicore.areas.checks.reviewlog import append
+from wikicore.formats.journal import parse_journal
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.formats.taskmodel import Card, SEC_RESULT, content_sha256
 
 RULES = vault_rules()
 TID = "T-20261120-002"

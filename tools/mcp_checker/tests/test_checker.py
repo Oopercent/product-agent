@@ -72,14 +72,14 @@ SRV = HERE.parent
 import httpx  # noqa: E402
 
 from mcp_checker import checker_server as CS  # noqa: E402
-from wikicore import checkops as K
-from wikicore import wikiops as W  # noqa: E402
-from wikicore.config import ModelService, Provider  # noqa: E402
-from wikicore.errors import run_op  # noqa: E402
-from wikicore.fsutil import sha256_file  # noqa: E402
-from wikicore.journal import parse_journal  # noqa: E402
+from wikicore.areas.checks import checkops as K
+from wikicore.areas.wiki import wikiops as W  # noqa: E402
+from wikicore.base.config import ModelService, Provider  # noqa: E402
+from wikicore.base.errors import run_op  # noqa: E402
+from wikicore.base.fsutil import sha256_file  # noqa: E402
+from wikicore.formats.journal import parse_journal  # noqa: E402
 from testsupport.checker_stub import CheckerClient  # noqa: E402
-from wikicore.project_base import Ctx  # noqa: E402
+from wikicore.areas.wiki.project_base import Ctx  # noqa: E402
 
 RULES = Path(os.environ["KNOWLEDGE_ROOT"]) / "workspace/config/lint.yaml"
 KEY_ENV = "AGENT_TEST_MODEL_KEY"
@@ -162,7 +162,7 @@ def model_service(ctx_tokens=100000):
 def focused_main():
     import re
     from unittest.mock import patch
-    from wikicore.lintrules import Rules
+    from wikicore.formats.lintrules import Rules
 
     rules = Rules(
         page_name_re=re.compile(r"^(DEF|CON|ENT|SUM|CMP|SYN)-[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$"),
@@ -175,7 +175,7 @@ def focused_main():
         formats=["md", "txt", "csv", "xlsx", "pdf", "docx"], raw={})
     try:
         with patch.object(K, "load_rules", return_value=rules), \
-                patch("wikicore.project_base.load_rules", return_value=rules), \
+                patch("wikicore.areas.wiki.project_base.load_rules", return_value=rules), \
                 patch("httpx.post", side_effect=no_network), \
                 patch("httpx.Client.send", side_effect=no_network), \
                 patch("httpx.AsyncClient.send", side_effect=no_network):
@@ -321,7 +321,7 @@ def run(tmp: Path):
           v["findings_count"]["model"] == 0 and v["model"] is None, json.dumps(v, ensure_ascii=False))
     check("v2 no passed_with_notes", r["data"]["lint"]["verdict"] in ("passed", "failed"))
     # Прежняя запись ingest с модельной частью читается как есть, отметки работают.
-    from wikicore.reviewlog import append as jappend
+    from wikicore.areas.checks.reviewlog import append as jappend
     rid = "RV-20000101-001"
     jappend(cctx.journal_path, js, [
         {"type": "attempt", "event": "script_run", "scope": "ingest", "target_id": iid,
@@ -420,7 +420,7 @@ def run(tmp: Path):
     budget_link_checks(tmp / "budget-link-checker")
 
     # ======================================================= 6. Связь project → checker в процессе
-    from wikicore.checkerlink import LocalChecker
+    from wikicore.areas.checks.checkerlink import LocalChecker
     local = LocalChecker(cctx)
     r = local.call("/wiki_lint_run", {"scope": "all"})
     check("local wiki_lint", r["outcome"] == "completed", str(r)[:500])
@@ -438,11 +438,11 @@ def run(tmp: Path):
 
 def budget_link_checks(root):
     from unittest.mock import patch
-    from wikicore.reviewlog import append
-    from wikicore.journal import (ingest_attempts_info, ingest_unknown_outcomes,
+    from wikicore.areas.checks.reviewlog import append
+    from wikicore.formats.journal import (ingest_attempts_info, ingest_unknown_outcomes,
                                  ingest_budget_links)
-    from wikicore.wikilog import append_records
-    from wikicore.ledger import parse_log, ingest_states, ingest_page_set
+    from wikicore.areas.wiki.wikilog import append_records
+    from wikicore.formats.ledger import parse_log, ingest_states, ingest_page_set
     make_vault(root)
     cc = K.CheckerCtx(root, RULES, model=None)
     old_sha, new_sha, other_sha = "1" * 64, sha256_file(root / "raw/a/spec.md"), "3" * 64
@@ -527,7 +527,7 @@ def budget_link_checks(root):
         for iid in (old, new)))
     check("budget links visible from both versions", all(ingest_budget_links(cc.journal(), log, iid) for iid in (old, new)))
     check("no paid calls configured", cc.model is None)
-    with patch("wikicore.project_base.load_rules", return_value=cc.rules):
+    with patch("wikicore.areas.wiki.project_base.load_rules", return_value=cc.rules):
         pc = Ctx(root, RULES, checker_limits=cc.limits)
     status = run_op(W.ingest_status, pc, new)
     check("project status exposes budget link", status["data"]["budget_links"] and
@@ -639,8 +639,8 @@ def budget_link_checks(root):
 
 
 def cancellation_checker_checks(root):
-    from wikicore.ledger import ingest_states, ingest_page_set, source_versions
-    from wikicore.journal import ingest_attempts_info, model_sent
+    from wikicore.formats.ledger import ingest_states, ingest_page_set, source_versions
+    from wikicore.formats.journal import ingest_attempts_info, model_sent
     make_vault(root)
     fake = FakeModel()
     cctx = K.CheckerCtx(root, RULES, model=model_service(), post=fake,
@@ -703,7 +703,7 @@ def cancellation_checker_checks(root):
     cc = K.CheckerCtx(unknown_root, RULES, model=model_service(), post=fake2)
     pc = Ctx(unknown_root, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(cc)))
     old, *_ = do_ingest(pc, unknown_root, "Определение клиента: 42.")
-    from wikicore.reviewlog import append as jappend
+    from wikicore.areas.checks.reviewlog import append as jappend
     rid = "RV-20000101-001"
     jappend(cc.journal_path, parse_journal(cc.journal_path), [
         {"type": "attempt", "event": "script_run", "scope": "ingest", "target_id": old,
@@ -788,8 +788,8 @@ def cancellation_checker_checks(root):
 
 def make_web_page(root, text: str, *, shared=True):
     """Веб-запись и загруженная страница её источника #1 без сети."""
-    from wikicore.web_record_store import RecordStore, build_sources
-    from wikicore.web_page import PageStore, extract
+    from wikicore.areas.web.web_record_store import RecordStore, build_sources
+    from wikicore.areas.web.web_page import PageStore, extract
     store = RecordStore(root, shared_only=shared)
     response = {"choices": [{"message": {"content": "Ответ [1] [2]."}}],
                 "citations": ["https://example.invalid/one", "https://example.invalid/two"]}
@@ -806,7 +806,7 @@ def make_web_page(root, text: str, *, shared=True):
 
 
 def web_page_checks(root):
-    from wikicore.lintcheck import run_lint
+    from wikicore.areas.wiki.lintcheck import run_lint
     make_vault(root)
     page_text = ("Отчёт компании\nВыручка выросла на 12,5 % — до 1 234 567 руб. за год.\n"
                  "Прочий текст страницы.\n")
@@ -843,9 +843,9 @@ def web_page_checks(root):
 
 
 def web_citation_checks(root):
-    from wikicore.fsutil import canonical_json, record_sha256
-    from wikicore.web_record_store import RecordStore, build_sources, SCHEMA_VERSION
-    from wikicore.lintcheck import run_lint
+    from wikicore.base.fsutil import canonical_json, record_sha256
+    from wikicore.areas.web.web_record_store import RecordStore, build_sources, SCHEMA_VERSION
+    from wikicore.areas.wiki.lintcheck import run_lint
     make_vault(root)
     store = RecordStore(root, shared_only=True)
     response = {"choices": [{"message": {"content": "Ответ [1]"}}],

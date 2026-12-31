@@ -5,11 +5,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_approval_tasks import RULES
-from wikicore import approval, pagecheck, taskops, wikiops
-from wikicore.errors import run_op
-from wikicore.project_base import Ctx
-from wikicore.taskmodel import load_card
-from wikicore.wikireader import WikiReader
+from wikicore.areas.wiki import approval, wikiops
+from wikicore.formats import pagecheck
+from wikicore.areas.tasks import taskops
+from wikicore.base.errors import run_op
+from wikicore.areas.wiki.project_base import Ctx
+from wikicore.formats.taskmodel import load_card
+from wikicore.areas.wiki.wikireader import WikiReader
 
 
 class Checks(unittest.TestCase):

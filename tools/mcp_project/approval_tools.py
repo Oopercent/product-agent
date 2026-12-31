@@ -4,10 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from wikicore import approval
-from wikicore.errors import run_op
-from wikicore.operations import READ, WIKI, WRITE, Queue, Sync
-from wikicore.project_base import Ctx
+from wikicore.areas.wiki import approval
+from wikicore.base.errors import run_op
+from wikicore.entry.operations import READ, WIKI, WRITE, Queue, Sync
+from wikicore.areas.wiki.project_base import Ctx
 
 
 def register(tool: Callable, ctx: Ctx) -> None:

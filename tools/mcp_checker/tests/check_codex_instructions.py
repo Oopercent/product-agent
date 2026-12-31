@@ -13,9 +13,12 @@ from unittest.mock import patch
 import yaml
 import check_codex_wiki_ro as fixture
 import test_wiki_ro as wiki
-from wikicore import checkops, consult, graphicsprovider as graphics, modelcodex as cli
-from wikicore import secondopinion as opinion, wikiro
-from mcp_audit import instructions as audit
+from wikicore.areas.checks import checkops, consult
+from wikicore.areas.conversion import graphicsprovider as graphics
+from wikicore.external import modelcodex as cli
+from wikicore.areas.checks import secondopinion as opinion
+from wikicore.external import wikiro
+from wikicore.areas.audit import instructions as audit
 
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS / "mcp_project/tests"))
