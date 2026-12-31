@@ -1,5 +1,7 @@
 """Resolve conversion outputs from receipts, ingest provenance and portable copies."""
+from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 import json
 import re
 from urllib.parse import unquote
@@ -11,6 +13,12 @@ from .paths import Vault
 
 
 current = ContextVar("removal", default=None)
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    paths: Callable[[str], set[str]]
+    read: Callable[[str], bytes | None]
 
 
 def portable_header(data, original, digest=None):
@@ -37,7 +45,7 @@ def recorded_pairs(root):
     return pairs
 
 
-def members(root, original, entries, repo=None, pairs=None):
+def members(root, original, entries, snapshot: Snapshot | None = None, pairs=None):
     """Return file names with expected digests. Never delete an entire book directory."""
     files = {original: None}
     pdf = original.lower().endswith(".pdf")
@@ -55,17 +63,15 @@ def members(root, original, entries, repo=None, pairs=None):
         folder = vault.resolve_vault_rel(prefix[:-1], [vault.raw])
         candidates = {p for p in set(entries) | known if p.startswith(prefix)}
         candidates.update(vault.rel(p) for p in folder.glob("*.md"))
-        if repo:
-            from .team import lines
-            candidates.update(lines(repo.git("ls-tree", "-r", "-z", "--name-only",
-                                             repo.tip, "--", prefix, binary=True)))
+        if snapshot:
+            candidates.update(snapshot.paths(prefix))
     for rel in sorted(candidates):
         if not rel.endswith(".md") or (not pdf and "/" in rel[len(prefix):]):
             continue
         p = vault.resolve_vault_rel(rel, [vault.raw])
         data = p.read_bytes() if p.is_file() else None
-        if data is None and repo:
-            data = repo.blob(repo.tip, rel)
+        if data is None and snapshot:
+            data = snapshot.read(rel)
         if rel not in known and not (pdf and rel in entries) and not portable_header(data or b"", original):
             continue
         files[rel] = published.get(rel) or entries.get(rel, {}).get("sha256") or (
@@ -82,7 +88,7 @@ def members(root, original, entries, repo=None, pairs=None):
     return files
 
 
-def missing(root, entries, deleted=(), repo=None):
+def missing(root, entries, deleted=(), snapshot: Snapshot | None = None):
     absent = {rel for rel in entries if rel.startswith("raw/") and not (root / rel).exists()}
     candidates = set(deleted)
     # A nested Markdown file alone does not imply a missing EPUB. Avoid scanning
@@ -107,6 +113,6 @@ def missing(root, entries, deleted=(), repo=None):
                 and not (root / rel).exists()):
             if pairs is None:
                 pairs = recorded_pairs(root)
-            if set(members(root, rel, entries, repo, pairs)) & entries.keys():
+            if set(members(root, rel, entries, snapshot, pairs)) & entries.keys():
                 absent.add(rel)
     return sorted(absent)

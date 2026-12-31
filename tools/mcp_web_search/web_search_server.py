@@ -98,14 +98,6 @@ excerpt в извлечённом тексте (без учёта пробело
 страницу PDF и контекст. found — только наличие выдержки, не подтверждение утверждения;
 not_found — статус «подтверждено» по этой странице невозможен. Без сети и модели."""
 
-FETCH_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
-               "openWorldHint": True}
-
-RO = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
-      "openWorldHint": False}
-PAID = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
-        "openWorldHint": True}
-
 
 class SearchError(RuntimeError):
     """Ошибка с безопасным для показа текстом (без ключей и внутренних данных)."""
@@ -335,47 +327,43 @@ def record_check(store: RecordStore, record_ids=None) -> dict:
 
 def build_server(store: RecordStore | None = None, settings: WebSettings | None = None,
                  *, post=None, page_client=None, resolver=None):
-    from fastmcp import FastMCP
-    from mcp.types import ToolAnnotations
+    from wikicore.mcpserver import OperationServer
+    from wikicore.operations import EXTERNAL, READ
 
     if store is None or settings is None:
         from wikicore import config as wconfig
         cfg = wconfig.load("web_search")
         settings = settings or WebSettings.from_config(cfg)
         store = store or RecordStore(Path(cfg.root))
-    mcp = FastMCP("product-agent-web-search", instructions=(
+    mcp = OperationServer("product-agent-web-search", instructions=(
         "Веб-поиск product-agent. Сначала сохранение записи, затем ответ. Ссылки record_id#n. "
         "Тип материала источника — пометка модели поиска, не доказательство надёжности."))
 
-    @mcp.tool(name="web_search_run", description=TOOL_DOC, annotations=ToolAnnotations(**PAID))
+    @mcp.tool("web_search_run", TOOL_DOC, EXTERNAL)
     def web_search_run(task_id: str, query: str, filters: dict | None = None,
                        receipt_mode: Literal["full", "compact"] = "full") -> dict:
         return search_and_record(task_id, query, filters, store=store, settings=settings,
                                  post=post, receipt_mode=receipt_mode)
 
-    @mcp.tool(name="web_record_read", description=READ_DOC, annotations=ToolAnnotations(**RO))
+    @mcp.tool("web_record_read", READ_DOC, READ)
     def web_record_read(record_id: str, citation_number: int | None = None) -> dict:
         return record_read(store, record_id, citation_number)
 
-    @mcp.tool(name="web_record_check", description=CHECK_DOC,
-              annotations=ToolAnnotations(**RO))
+    @mcp.tool("web_record_check", CHECK_DOC, READ)
     def web_record_check(record_ids: list[str] | None = None) -> dict:
         return record_check(store, record_ids)
 
-    @mcp.tool(name="web_page_fetch", description=FETCH_DOC,
-              annotations=ToolAnnotations(**FETCH_HINTS))
+    @mcp.tool("web_page_fetch", FETCH_DOC, EXTERNAL)
     def web_page_fetch(task_id: str, record_id: str, citation_number: int) -> dict:
         return page_fetch(store, task_id, record_id, citation_number, client=page_client,
                           resolver=resolver)
 
-    @mcp.tool(name="web_page_read", description=PAGE_READ_DOC,
-              annotations=ToolAnnotations(**RO))
+    @mcp.tool("web_page_read", PAGE_READ_DOC, READ)
     def web_page_read(page_id: str, offset: int = 0, max_chars: int = 20000,
                       view: str = "text") -> dict:
         return WP.page_read(WP.PageStore(store), page_id, offset, max_chars, view)
 
-    @mcp.tool(name="web_page_excerpt_check", description=EXCERPT_DOC,
-              annotations=ToolAnnotations(**RO))
+    @mcp.tool("web_page_excerpt_check", EXCERPT_DOC, READ)
     def web_page_excerpt_check(page_id: str, excerpt: str) -> dict:
         return WP.excerpt_check(WP.PageStore(store), page_id, excerpt)
 

@@ -14,13 +14,14 @@ checkops внутри процесса project (wikicore/checkerlink.py); аге
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
 from wikicore import checkops
 from wikicore import config as wconfig
 from wikicore.errors import run_op
-from wikicore.mcpheartbeat import run_with_heartbeat
+from wikicore.operations import EXTERNAL, READ, WIKI, Queue
 
 INSTRUCTIONS = (
     "Сервер проверок product-agent. Скриптовый lint wiki, второе мнение и консультации. "
@@ -30,13 +31,6 @@ INSTRUCTIONS = (
     "рамках задачи; оно совещательное: вердикта нет, план не подтверждает, результат не "
     "принимает, правок не разрешает. Для Codex CLI модель задаёт провайдер в servers.yaml, "
     "для HTTP — переменная AGENT_CHECK_MODEL или services.checker.api_model.")
-
-RO = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
-      "openWorldHint": False}
-WR = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
-      "openWorldHint": False}
-PAID = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
-        "openWorldHint": True}
 
 
 def make_ctx(cfg_path: Path | None = None, *, post=None) -> checkops.CheckerCtx:
@@ -48,19 +42,18 @@ def make_ctx(cfg_path: Path | None = None, *, post=None) -> checkops.CheckerCtx:
 
 
 def build_server(ctx: checkops.CheckerCtx):
-    from fastmcp import FastMCP
-    from mcp.types import ToolAnnotations
+    from wikicore.mcpserver import OperationServer
 
-    m = FastMCP("product-agent-checker", instructions=INSTRUCTIONS)
-
-    def tool(name, desc, ann):
-        return m.tool(name=name, description=desc, annotations=ToolAnnotations(**ann))
+    m = OperationServer("product-agent-checker", instructions=INSTRUCTIONS, ctx=ctx)
+    tool = m.tool
 
     @tool("wiki_lint_run", "Ручной lint всей wiki по команде владельца: только скрипты "
           "(форма страниц, ссылки, статусы, каталог, SOURCES, эталоны approved, журнал, "
           "цитаты, дословность выдержек, модель C4 и локальные схемы PlantUML). Модель не вызывается. Записывает вердикт в журнал "
           "проверок; wiki не меняет. Локальные схемы: sequence, state, er, class. "
-          "Кроме разрешённых !include допустима одна !pragma layout elk только в class после заголовка.", WR)
+          "Кроме разрешённых !include допустима одна !pragma layout elk только в class "
+          "после заголовка.",
+          WIKI)
     def wiki_lint_run(scope: str = "all") -> dict:
         return run_op(checkops.wiki_lint_run, ctx, scope)
 
@@ -81,15 +74,16 @@ def build_server(ctx: checkops.CheckerCtx):
           "нет; статус received, incomplete, unknown. Совещательно: план не подтверждает, "
           "результат не принимает, правок не разрешает. "
           "Для чтения личного ответа используй review_id из ответа операции. После unknown — review_status, "
-          "для повтора нужны retry_receipt и новое слово владельца retry_owner_statement.", PAID)
-    async def second_opinion(task_id: str, question: str, materials: list[dict],
-                             owner_statement: str, retry_receipt: dict | None = None,
-                             retry_owner_statement: str | None = None) -> dict:
+          "для повтора нужны retry_receipt и новое слово владельца retry_owner_statement.",
+          EXTERNAL, heartbeat=True)
+    def second_opinion(task_id: str, question: str, materials: list[dict],
+                       owner_statement: str, retry_receipt: dict | None = None,
+                       retry_owner_statement: str | None = None) -> dict:
         from wikicore import secondopinion
         # Ожидание модели может превысить порог тишины клиента: уведомления о ходе работы.
-        return await run_with_heartbeat(run_op, secondopinion.second_opinion, ctx, task_id,
-                                        question, materials, owner_statement, retry_receipt,
-                                        retry_owner_statement)
+        return run_op(secondopinion.second_opinion, ctx, task_id,
+                      question, materials, owner_statement, retry_receipt,
+                      retry_owner_statement)
 
     @tool("codex_consult", "Консультация Claude с проверяющей моделью — только по прямому слову владельца "
           "на этот вызов; агент может предложить консультацию владельцу. task_id обязателен. "
@@ -106,15 +100,15 @@ def build_server(ctx: checkops.CheckerCtx):
           "limitations; полный ответ хранится в журнале и читается review_read по review_id из ответа операции. Статус "
           "received, incomplete, not_sent (в т.ч. «Codex занят»), unknown; после unknown — "
           "review_status, retry_receipt и новое слово владельца retry_owner_statement. План не "
-          "подтверждает, результат не принимает, правок не разрешает.", PAID)
-    async def codex_consult(task_id: str, question: str, owner_statement: str,
-                            materials: list[dict] | None = None,
-                            follow_up_of: str | None = None, retry_receipt: dict | None = None,
-                            retry_owner_statement: str | None = None) -> dict:
+          "подтверждает, результат не принимает, правок не разрешает.", EXTERNAL, heartbeat=True)
+    def codex_consult(task_id: str, question: str, owner_statement: str,
+                      materials: list[dict] | None = None,
+                      follow_up_of: str | None = None, retry_receipt: dict | None = None,
+                      retry_owner_statement: str | None = None) -> dict:
         from wikicore import consult
-        return await run_with_heartbeat(run_op, consult.codex_consult, ctx, task_id,
-                                        question, materials, owner_statement, follow_up_of,
-                                        retry_receipt, retry_owner_statement)
+        return run_op(consult.codex_consult, ctx, task_id,
+                      question, materials, owner_statement, follow_up_of,
+                      retry_receipt, retry_owner_statement)
 
     @tool("review_read", "При совпадении номеров personal_review_id указывает личную проверку. "
           "Прочитать проверку: вердикт, версии, охват (script_checks, "
@@ -127,7 +121,8 @@ def build_server(ctx: checkops.CheckerCtx):
           "есть. Применяется к проверкам и второму мнению. diagnostics выбирает "
           "model_diagnostics и wiki_reads; [] убирает обе подробности. Без аргументов отбора "
           "выдача полная. Для неизвестного исхода после потери ответа используй review_status. "
-          "Чтение журнала без нового обращения к провайдеру. Полный модельный пакет не хранится.", RO)
+          "Чтение журнала без нового обращения к провайдеру. Полный модельный пакет не хранится.",
+          READ)
     def review_read(
         review_id: str, finding_id: str | None = None,
         diagnostics: list[Literal["model_diagnostics", "wiki_reads"]] | None = None,
@@ -139,13 +134,13 @@ def build_server(ctx: checkops.CheckerCtx):
           "попыток; для прежних plan_review — plan_current и current_plan_sha256; для второго "
           "мнения и консультации — status (received, incomplete, unknown, not_sent) и актуальность "
           "материалов. Для живого вызова in_progress, для их неизвестного исхода retry_receipt, "
-          "для записанного ответа review_read. Попытку не расходует.", RO)
+          "для записанного ответа review_read. Попытку не расходует.", READ)
     def review_status(review_id: str) -> dict:
         return run_op(checkops.review_status, ctx, review_id)
 
     @tool("review_mark", "Записать отметку владельца по замечанию: mark «верно» или «ложно», "
           "owner_statement — дословная формулировка владельца. Только по явному решению "
-          "владельца; агент сам отметок не ставит.", WR)
+          "владельца; агент сам отметок не ставит.", replace(WIKI, queue=Queue.MARK))
     def review_mark(review_id: str, finding_id: str, mark: str, owner_statement: str) -> dict:
         return run_op(checkops.review_mark, ctx, review_id, finding_id, mark, owner_statement)
 
@@ -155,12 +150,14 @@ def build_server(ctx: checkops.CheckerCtx):
           "Сохраняет расход, продления и связанные неизвестные исходы; не переносит вердикты. "
           "owner_statement — дословное разрешение связи, не независимое доказательство согласия. "
           "Не запускает проверки, не добавляет попытку, не меняет wiki. Повтор безопасен; "
-          "связь видна в ingest_status. Дополнительная попытка — отдельно через review_extend.", WR)
+          "связь видна в ingest_status. Дополнительная попытка — отдельно через review_extend.",
+          replace(WIKI, queue=Queue.BUDGET))
     def ingest_budget_link(ingest_id: str, source_links: list[dict], owner_statement: str) -> dict:
         return run_op(checkops.ingest_budget_link, ctx, ingest_id, source_links, owner_statement)
 
     @tool("review_extend", "Разрешение владельца на один дополнительный запуск lint "
-          "после ingest. scope = ingest, target_id = ingest_id.", WR)
+          "после ingest. scope = ingest, target_id = ingest_id.",
+          replace(WIKI, queue=Queue.EXTEND))
     def review_extend(scope: str, target_id: str, owner_statement: str) -> dict:
         return run_op(checkops.review_extend, ctx, scope, target_id, owner_statement)
 

@@ -1,6 +1,8 @@
 """Git transport. Only fast-forward pushes. A lease is a separate append-only ref."""
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextvars import ContextVar
 import datetime as dt
 import json
 import os
@@ -12,7 +14,10 @@ import threading
 import uuid
 from urllib.parse import urlsplit
 
-from .errors import OpError
+from . import removal
+from .errors import OpError, Result, run_op
+from .legacy import old_queue
+from .operations import Properties, Queue, Sync
 from .fsutil import atomic_replace, file_lock, sha256_bytes
 from .ledger import parse_sources
 
@@ -85,6 +90,9 @@ class Repo:
 
     def reload(self):
         self.state = json.loads(self.file.read_bytes()) if self.file.exists() else {}
+        work = self.state.get("work")
+        if work and "queue" not in work:
+            work["queue"] = old_queue(work)
 
     def save(self):
         atomic_replace(self.file, json.dumps(self.state, ensure_ascii=False).encode())
@@ -292,6 +300,13 @@ class Repo:
         self.save()
         return self.select(choices)
 
+    def snapshot(self) -> removal.Snapshot:
+        def paths(prefix: str) -> set[str]:
+            return lines(self.git("ls-tree", "-r", "-z", "--name-only",
+                                  self.tip, "--", prefix, binary=True))
+
+        return removal.Snapshot(paths, lambda rel: self.blob(self.tip, rel))
+
     def select(self, choices):
         conflicts = self.state["conflicts"]
         registered, problems = parse_sources(self.root / "wiki/SOURCES.md")
@@ -324,13 +339,13 @@ class Repo:
                 item.update(local=self.backup(path, local), remote=self.backup(path, remote))
             pending.append(item)
         self.save()
-        from .removal import missing, members
         deleted = {p for p in changed if not (self.root / p).exists()}
-        self.missing = missing(self.root, registered, deleted, self)
+        self.missing = removal.missing(self.root, registered, deleted, self.snapshot())
         held = set(self.missing) | (deleted if problems else set())
         for original in self.missing:
             if original.lower().endswith((".pdf", ".epub")):
-                held.update(set(members(self.root, original, registered, self)) & changed)
+                files = removal.members(self.root, original, registered, self.snapshot())
+                held.update(set(files) & changed)
         return allowed, pending, held
 
     def backup(self, path, data):
@@ -381,7 +396,7 @@ class Repo:
         self.pull()
         if cancelled:
             return saved
-        if work.get("name") and work["name"] != "ingest_begin":
+        if work.get("name") and work["queue"] != Queue.BEGIN:
             stop(f"Общая версия восстановлена. Проверьте копии и состояние {work['name']} перед повтором.",
                  dict(saved=saved, restored=sorted(saved)))
         stop("Работа отменена. Общая wiki восстановлена, raw оставлен. "
@@ -439,7 +454,7 @@ class Repo:
                 active = [i.ingest_id for i in ingest_states(log).values()
                           if not i.finished and not i.cancelled and
                           {s["path"] for s in i.sources} == set(work["sources"])]
-                if work["name"] == "ingest_begin" and len(active) == 1:
+                if work["queue"] == Queue.BEGIN and len(active) == 1:
                     work["iid"] = active[0]
                     self.save()
                 else:
@@ -483,7 +498,7 @@ class Repo:
             p = self.path(path)
             if (sha256_bytes(p.read_bytes()) if p.is_file() else None) != digest:
                 stop("Источник изменился. Страницы сохранены локально. Проверьте raw.", path)
-        if work["name"] == "source_remove":
+        if work["queue"] == Queue.REMOVE:
             for item in pending[:]:
                 if (item["path"] in work["sources"] and item["change"] == "удаление"
                         and item["path"] not in self.state["conflicts"]
@@ -500,17 +515,18 @@ class Repo:
         work["private"] = sorted(set(work["private"]) | added)
         self.save()
 
-    def perform(self, name, params, invoke, ctx):
-        from . import removal
+    def perform(self, name, queue, params, invoke, ctx):
         plan = None
         recovered = self.refresh()
         if recovered and recovered["release"]:
             stop("Предыдущая отправка подтверждена. Сверьте состояние перед новым действием.")
         work = self.state.get("work")
-        iid = params.get("ingest_id") or (params.get("context") or {}).get("ingest_id")
-        if name == "review_extend":
+        iid = None
+        if queue in (Queue.PAGE, Queue.FINISH, Queue.CANCEL, Queue.BUDGET):
+            iid = params.get("ingest_id") or (params.get("context") or {}).get("ingest_id")
+        if queue == Queue.EXTEND:
             iid = params.get("target_id")
-        if name == "review_mark" and work:
+        if queue == Queue.MARK and work:
             from .journal import parse_single
             if any(r.get("review_id") == params["review_id"] and r.get("target_id") == work.get("iid")
                    for r in parse_single(self.root / "workspace/verdicts/journal.jsonl").records):
@@ -524,7 +540,7 @@ class Repo:
                 self.finish(work)
                 stop("Предыдущая отправка завершена. Перечитайте состояние операции.")
             active = work.get("iid")
-            if active and name == "wiki_page_amend":
+            if active and queue == Queue.AMEND:
                 from .ledger import ingest_states
                 from .sourceupdate import related_pages
                 ing = ingest_states(ctx.log_state()).get(active)
@@ -532,14 +548,14 @@ class Repo:
                     pages = ing.begin.get("related_pages", []) + related_pages(ctx, ing.sources)
                     if any(p["page"] == "wiki/" + ctx.page_name(params["page"]) for p in pages):
                         iid = active
-            if active and name == "ingest_begin":
+            if active and queue == Queue.BEGIN:
                 requested = {s["path"]: s["expected_sha256"] for s in params["sources"]}
                 if requested == work["sources"]:
                     iid = active
             if not iid or active != iid:
                 self.busy()
-            if name in ("ingest_finish", "ingest_cancel", "wiki_page_create", "wiki_page_patch",
-                        "wiki_page_replace", "wiki_page_amend", "ingest_begin") and work.get("pid") != os.getpid():
+            if (queue in (Queue.BEGIN, Queue.FINISH, Queue.CANCEL, Queue.PAGE, Queue.AMEND)
+                    and work.get("pid") != os.getpid()):
                 if alive(work.get("pid")):
                     self.busy()
                 work["pid"] = os.getpid()
@@ -547,8 +563,7 @@ class Repo:
             self.acquire(work["token"], iid, resume=True)
             self.pull(keep_wiki=True)
         else:
-            if not self.lease.get("token") and iid and name in ("wiki_page_create", "wiki_page_replace",
-                    "wiki_page_patch"):
+            if not self.lease.get("token") and iid and queue == Queue.PAGE:
                 stop("Нет активной очереди этой работы. Начните ingest заново.")
             if self.changes(WIKI):
                 stop("Есть локальные изменения wiki вне очереди. Они сохранены, отправка остановлена.")
@@ -561,10 +576,10 @@ class Repo:
                 choices = params.get("choices") or {}
                 allowed, pending, held = self.pull(choices)
                 sources = {i["path"] for i in params.get("sources", [])}
-                if name == "source_remove":
+                if queue == Queue.REMOVE:
                     original = ctx.vault.rel(ctx.vault.resolve_vault_rel(params["path"], [ctx.vault.raw]))
                     entries, _ = parse_sources(ctx.sources_path)
-                    files = removal.members(self.root, original, entries, self)
+                    files = removal.members(self.root, original, entries, self.snapshot())
                     sources.update(files)
                     authors = {}
                     dirty = self.changes(("raw/",))
@@ -577,11 +592,12 @@ class Repo:
                             stop("У файла пары есть локальные изменения. Сверьте версии.", rel)
                     plan = files, authors
                     pending = [i for i in pending if i["path"] in self.state["conflicts"]]
-                if name == "source_relink":
+                if queue == Queue.RELINK:
                     sources.update([params["old_path"], params["new_path"]])
                 if any(i["path"] in sources for i in pending):
                     stop("Подтвердите изменения или выберите версию", pending, "confirmation_required")
-                work = dict(token=token, name=name, choices=choices, private=[], sources={}, pid=os.getpid())
+                work = dict(token=token, name=name, queue=queue, choices=choices,
+                            private=[], sources={}, pid=os.getpid())
                 for path in sources:
                     p = self.path(path)
                     work["sources"][path] = sha256_bytes(p.read_bytes()) if p.is_file() else None
@@ -592,7 +608,7 @@ class Repo:
             except Exception:
                 self.push(release=True)
                 raise
-        if not work.get("iid") or name == "wiki_page_amend":
+        if not work.get("iid") or queue == Queue.AMEND:
             work["amend_before"] = sorted(self.changes(("workspace/decisions/",)))
             self.save()
         token = removal.current.set(plan)
@@ -604,14 +620,14 @@ class Repo:
             work["sources"] = dict.fromkeys(work["sources"])
         if "amend_before" in work:
             self.capture_decision(work)
-        if name == "ingest_begin" and result.get("data", {}).get("ingest_id"):
+        if queue == Queue.BEGIN and result.get("data", {}).get("ingest_id"):
             work["iid"] = result["data"]["ingest_id"]
         self.save()
-        if name == "ingest_cancel" and work.get("iid") and result["outcome"] == "completed":
+        if queue == Queue.CANCEL and work.get("iid") and result["outcome"] == "completed":
             self.push(release=True)
             result.setdefault("data", {})["saved"] = self.recover(cancelled=True)
             return result
-        if work.get("iid") and (name != "ingest_finish" or result["outcome"] != "completed"):
+        if work.get("iid") and (queue != Queue.FINISH or result["outcome"] != "completed"):
             return result
         if result["outcome"] != "completed" or (plan and result.get("data", {}).get("preview")):
             if self.changes(WIKI) or work["private"]:
@@ -641,11 +657,6 @@ class Repo:
             result.setdefault("pending_steps", []).append("Сверить отправку через raw_sync")
             result.setdefault("warnings", []).append("Операция выполнена локально. Не повторяйте её до сверки.")
         return result
-
-
-QUEUED = set("""source_relink source_remove wiki_catalog_rebuild wiki_page_create wiki_page_replace
-wiki_page_patch wiki_page_correct_batch wiki_page_approve wiki_page_amend ingest_begin ingest_finish
-ingest_cancel ingest_budget_link review_mark review_extend wiki_lint_run""".split())
 
 
 def alive(pid):
@@ -691,7 +702,6 @@ def notices(res):
 
 def startup(ctx):
     """Connect immediately. Never read a half-updated vault during initial sync."""
-    from .errors import run_op
     ctx.initial_sync = threading.Event()
 
     def sync():
@@ -720,10 +730,9 @@ def wait_initial(ctx):
 
 
 def raw_sync(res, ctx, choices=None):
-    from .removal import missing
     if not enabled():
         entries, _ = parse_sources(ctx.sources_path)
-        res.data.update(mode="local", missing=missing(ctx.vault.root, entries))
+        res.data.update(mode="local", missing=removal.missing(ctx.vault.root, entries))
         notices(res)
         ctx.team_notice = " ".join(res.warnings)
         return
@@ -737,24 +746,55 @@ def raw_sync(res, ctx, choices=None):
             last = repo.state.get("updated", "в этой копии ещё не было успешного обмена")
             res.warn(f"Используется локальная копия. Последнее обновление: {last}. {exc.message}")
             entries, _ = parse_sources(ctx.sources_path)
-            res.data.update(missing=missing(ctx.vault.root, entries))
+            res.data.update(missing=removal.missing(ctx.vault.root, entries))
             notices(res)
             ctx.team_notice = " ".join(res.warnings)
             raise
 
 
-def dispatch(fn, args, kwargs, invoke):
-    import inspect
-    name = fn.__name__
-    ctx = args[0]
-    params = inspect.signature(fn).bind(None, *args, **kwargs).arguments
-    ready = name == "task_set_status" and params.get("status") == "Готова к передаче"
-    if name == "review_mark":
+_nested = ContextVar("team_operation", default=False)
+
+
+def execute(name: str, props: Properties, ctx: object, params: dict,
+            invoke: Callable[[], dict]) -> dict:
+    if _nested.get():
+        return invoke()
+    token = _nested.set(True)
+    try:
+        try:
+            wait_initial(ctx)
+        except OpError as exc:
+            return Result().fail(exc)
+        if enabled():
+            try:
+                reply = dispatch(name, props, ctx, params, invoke)
+            except OpError as exc:
+                reply = Result().fail(exc)
+            except Exception as exc:
+                reply = Result().fail(OpError(
+                    "operation_incomplete", f"Обмен прерван ({type(exc).__name__}). "
+                    "Проверьте локальную копию и повторите raw_sync."))
+        else:
+            reply = invoke()
+        if props.queue == Queue.REMOVE and reply.get("data", {}).get("preview") is False:
+            ctx.team_notice = None
+        notice = getattr(ctx, "team_notice", None)
+        if isinstance(notice, str) and notice and props.sync != Sync.MANUAL:
+            reply.setdefault("warnings", []).append(notice)
+        return reply
+    finally:
+        _nested.reset(token)
+
+
+def dispatch(name: str, props: Properties, ctx: object, params: dict,
+             invoke: Callable[[], dict]) -> dict:
+    ready = props.sync == Sync.BEFORE_TRANSFER and params.get("status") == "Готова к передаче"
+    if props.queue == Queue.MARK:
         from .journal import PERSONAL
         if any(r.get("review_id") == params["review_id"] and r.get("scope") in PERSONAL
                for r in ctx.journal().records):
             return invoke()
-    if name not in QUEUED and not ready and name not in ("result_publish", "decision_create", "decision_supersede"):
+    if props.queue == Queue.NONE and not ready and props.sync != Sync.AFTER_WRITE:
         return invoke()
     repo = Repo(ctx.vault.root if hasattr(ctx, "vault") else ctx.root)
     with file_lock(repo.lock):
@@ -764,15 +804,16 @@ def dispatch(fn, args, kwargs, invoke):
                 stop("Сначала завершите и отправьте изменения wiki")
             repo.pull()
             reply = invoke()
-        elif name in QUEUED:
-            reply = repo.perform(name, params, invoke, ctx)
+        elif props.queue != Queue.NONE:
+            reply = repo.perform(name, props.queue, params, invoke, ctx)
         else:
             reply = invoke()
             if reply["outcome"] == "completed":
                 try:
                     reply.setdefault("data", {})["sync"] = repo.sync()
                 except OpError as exc:
-                    reply.setdefault("warnings", []).append("Сохранено локально. Повторите raw_sync. " + exc.message)
+                    reply.setdefault("warnings", []).append(
+                        "Сохранено локально. Повторите raw_sync. " + exc.message)
         for warning in pull_warnings(repo.state):
             reply.setdefault("warnings", []).append(warning)
         return reply

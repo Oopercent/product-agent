@@ -1,4 +1,5 @@
 """Integration checks with a local bare remote. No external service."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -15,8 +16,12 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 import launch
-from wikicore import team, wikiops, checkops
-from wikicore.errors import run_op, OpError
+from mcp_checker import checker_server
+from mcp_project import project_server
+from wikicore import approval, checkops, journal, taskops, team, wikiops
+from wikicore.mcpserver import OperationServer
+from wikicore.operations import READ, WIKI
+from wikicore.errors import run_op, OpError, Result
 from wikicore.project_base import Ctx
 from wikicore.checkerlink import LocalChecker
 from wikicore.fsutil import sha256_file
@@ -61,17 +66,21 @@ class Team(unittest.TestCase):
         git(tmp, "clone", self.url, "second")
         self.roots = {"First": a, "Second": b}
         self.clients = {}
+        self.tools = {}
         for name, root in self.roots.items():
             team.configure(root, self.env(name))
             rules = root / "workspace/config/lint.yaml"
             self.clients[name] = Ctx(root, rules, checker=LocalChecker(checkops.CheckerCtx(root, rules)))
 
+            server = project_server.build_server(self.clients[name])
+            self.tools[name] = {t.name: t.fn for t in asyncio.run(server.list_tools())}
+
     def env(self, name):
         return dict(KNOWLEDGE_GIT_NAME=name, KNOWLEDGE_GIT_URL=self.url)
 
-    def call(self, name, fn=team.raw_sync, *args, error=False, **kwargs):
+    def call(self, name, operation="raw_sync", *args, error=False, **kwargs):
         with patch.dict(os.environ, self.env(name)):
-            reply = run_op(fn, self.clients[name], *args, **kwargs)
+            reply = self.tools[name][operation](*args, **kwargs)
         if error:
             self.assertIn("error", reply)
             return reply
@@ -86,9 +95,9 @@ class Team(unittest.TestCase):
 
     def begin(self, name):
         path = self.doc(name, "Document.")
-        iid = self.call(name, wikiops.ingest_begin, [{"path": "raw/doc.md",
+        iid = self.call(name, "ingest_begin", [{"path": "raw/doc.md",
                         "expected_sha256": sha256_file(path)}])["ingest_id"]
-        self.call(name, wikiops.wiki_page_create, iid, "SUM", name.lower(), SUM)
+        self.call(name, "wiki_page_create", iid, "SUM", name.lower(), SUM)
         return iid
 
     def test_raw(self):
@@ -118,45 +127,44 @@ class Team(unittest.TestCase):
             offline = self.call("First", error=True)
             self.assertIn("Последнее обновление", offline["warnings"][0])
             with patch.dict(os.environ, self.env("First")):
-                self.assertIn("warnings", run_op(wikiops.source_scan, self.clients["First"]))
+                self.assertIn("warnings", self.tools["First"]["source_scan"]())
         self.assertFalse(a.exists())
         files = git(self.url, "ls-tree", "-r", "--name-only", "main")
         self.assertNotIn("private", files)
         self.assertNotIn("AGENTS", files)
 
     def test_amend(self):
-        from wikicore import approval
         root = self.roots["First"]
         iid = self.begin("First")
         draft = ("---\nstatus: draft\naliases: [Study]\nsources: [raw/doc.md]\n---\n"
                  "# Study\n\nText ([[SUM-0001-first]], section, «Document»).\n")
-        page = self.call("First", wikiops.wiki_page_create, iid, "DEF", "study", draft)["page"]
-        self.call("First", wikiops.ingest_finish, iid)
-        self.call("First", approval.wiki_page_approve, page, sha256_file(root / page), draft, "Approve")
+        page = self.call("First", "wiki_page_create", iid, "DEF", "study", draft)["page"]
+        self.call("First", "ingest_finish", iid)
+        self.call("First", "wiki_page_approve", page, sha256_file(root / page), draft, "Approve")
         base = git(self.url, "rev-parse", "main")
         doc = self.doc("First", "Revised.")
         sources = [dict(path="raw/doc.md", expected_sha256=sha256_file(doc))]
-        iid = self.call("First", wikiops.ingest_begin, sources)["ingest_id"]
-        self.assertTrue(self.call("First", wikiops.ingest_begin, sources)["resumed"])
-        self.assertIn("Очередь занята", self.call("First", wikiops.wiki_catalog_rebuild,
+        iid = self.call("First", "ingest_begin", sources)["ingest_id"]
+        self.assertTrue(self.call("First", "ingest_begin", sources)["resumed"])
+        self.assertIn("Очередь занята", self.call("First", "wiki_catalog_rebuild",
                                                   error=True)["error"]["message"])
         summary = "wiki/SUM-0001-first.md"
-        self.call("First", wikiops.wiki_page_replace, summary, sha256_file(root / summary),
+        self.call("First", "wiki_page_replace", summary, sha256_file(root / summary),
                   SUM.replace("Document", "Revised"), dict(ingest_id=iid))
-        self.call("First", wikiops.ingest_finish, iid, error=True)
+        self.call("First", "ingest_finish", iid, error=True)
         sha = sha256_file(root / page)
         text = (root / page).read_text(encoding="utf8").replace("Document", "Revised")
-        result = self.call("First", approval.wiki_page_amend, page, sha, sha, text, "Revision")
+        result = self.call("First", "wiki_page_amend", page, sha, sha, text, "Revision")
         self.call("First")
         self.assertEqual(git(self.url, "rev-parse", "main"), base)
-        self.call("First", wikiops.ingest_finish, iid)
+        self.call("First", "ingest_finish", iid)
         self.assertEqual(git(self.url, "rev-parse", "main^"), base)
         self.call("Second")
         ctx = self.clients["Second"]
         for path in (page, summary, "raw/doc.md", "workspace/approved_copies/" + Path(page).name,
                      "workspace/decisions/" + result["decision_id"] + ".md"):
             self.assertEqual((root / path).read_bytes(), (ctx.vault.root / path).read_bytes())
-        self.assertTrue(self.call("Second", wikiops.wiki_page_read, page)["approval_check"]["success"])
+        self.assertTrue(self.call("Second", "wiki_page_read", page)["approval_check"]["success"])
         lint = run_lint(ctx.vault.root, ctx.rules)
         self.assertFalse(lint.failed, lint.findings)
 
@@ -198,11 +206,11 @@ class Team(unittest.TestCase):
             (root / path).write_bytes(b"pdf")
             md = root / (path + ".md")
             md.write_bytes((provenance_header(path, sha256_file(root / path)) + stem).encode())
-            iid = self.call("First", wikiops.ingest_begin, [dict(path=path+".md",
+            iid = self.call("First", "ingest_begin", [dict(path=path+".md",
                             expected_sha256=sha256_file(md))])["ingest_id"]
-            self.call("First", wikiops.wiki_page_create, iid, "SUM", stem,
+            self.call("First", "wiki_page_create", iid, "SUM", stem,
                       SUM.replace("raw/doc.md", path+".md").replace("Document", stem))
-            self.call("First", wikiops.ingest_finish, iid)
+            self.call("First", "ingest_finish", iid)
         self.call("First")
         self.call("Second")
         for who, stem in (("First", "mine"), ("Second", "other")):
@@ -212,16 +220,16 @@ class Team(unittest.TestCase):
             if who == "Second":
                 (base / (path + ".md")).unlink()
             with patch.dict(os.environ, self.env(who)):
-                reply = run_op(team.raw_sync, self.clients[who])
+                reply = self.tools[who]["raw_sync"]()
             self.assertIn(path, reply["data"]["missing"])
             self.assertIn("source_remove", " ".join(reply["warnings"]))
-            self.assertTrue(self.call(who, wikiops.source_remove, path, changes=[])["preview"])
+            self.assertTrue(self.call(who, "source_remove", path, changes=[])["preview"])
             if who == "Second":
-                err = self.call(who, wikiops.source_remove, path, error=True)
+                err = self.call(who, "source_remove", path, error=True)
                 self.assertEqual(err["error"]["code"], "confirmation_required")
-                self.call(who, wikiops.source_remove, path, owner_statement="Remove")
+                self.call(who, "source_remove", path, owner_statement="Remove")
             else:
-                self.call(who, wikiops.source_remove, path)
+                self.call(who, "source_remove", path)
             self.call("First")
             self.call("Second")
             for copy in self.roots.values():
@@ -230,12 +238,14 @@ class Team(unittest.TestCase):
                 self.assertFalse(list((copy / "wiki").glob("SUM-*-" + stem + ".md")))
 
     def test_partial(self):
-        def wiki_page_approve(res, ctx):
+        def interrupted(res: Result, ctx: Ctx, *args: object) -> None:
             (ctx.wiki / "partial.md").write_bytes(b"draft")
             res.plan("decision", "baseline")
             res.done("decision")
             raise OpError("operation_incomplete", "write failed")
-        reply = self.call("First", wiki_page_approve, error=True)
+        with patch.object(approval, "wiki_page_approve", interrupted):
+            reply = self.call("First", "wiki_page_approve", "page", "sha", "text", "reason",
+                              error=True)
         self.assertEqual(reply["error"]["message"], "write failed")
         self.assertEqual(reply["outcome"], "partial")
         self.assertIn("baseline", reply["pending_steps"])
@@ -273,7 +283,7 @@ class Team(unittest.TestCase):
                 f.write(b"\n# shared\n")
         publish(*clean, "AGENTS.md", "custom.txt", "old.txt", ".gitlab-ci.yml", *private)
         with patch.dict(os.environ, self.env("Second")):
-            reply = run_op(team.raw_sync, self.clients["Second"])
+            reply = self.tools["Second"]["raw_sync"]()
         self.assertEqual(reply["data"]["retained"], ["AGENTS.md", "custom.txt"])
         for path in private:
             self.assertIn(path, " ".join(reply["warnings"]))
@@ -306,13 +316,139 @@ class Team(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(claim, self.roots)), 1)
 
+    def test_sync_after_write(self) -> None:
+        root = self.roots["First"]
+        handlers = self.tools["First"]
+        cases = [
+            (approval, "decision_create", ("text",)),
+            (approval, "decision_supersede", ("id", "sha", "text")),
+            (taskops, "result_publish", ("id", "sha", [])),
+        ]
+        for module, name, args in cases:
+            path = root / "raw" / (name + ".md")
+
+            def save(res: Result, ctx: Ctx, *args: object) -> None:
+                path.write_bytes(b"saved")
+                res.done("saved")
+
+            offline = OpError("dependency_unavailable", "offline")
+            with self.subTest(operation=name), patch.dict(os.environ, self.env("First")), \
+                    patch.object(module, name, save), \
+                    patch.object(team.Repo, "fetch", side_effect=offline):
+                reply = handlers[name](*args)
+                self.assertEqual(reply["outcome"], "completed", reply)
+                self.assertEqual(reply["completed_steps"], ["saved"])
+                self.assertIn("raw_sync", " ".join(reply["warnings"]))
+                self.assertEqual(path.read_bytes(), b"saved")
+        self.call("First")
+        for _, name, _ in cases:
+            self.assertEqual(git(self.url, "show", "main:raw/" + name + ".md"), "saved")
+
+    def test_check_before_transfer(self) -> None:
+        offline = OpError("dependency_unavailable", "offline")
+        with patch.object(team.Repo, "fetch", side_effect=offline), \
+                patch.object(taskops, "task_set_status", return_value={"outcome": "completed"}):
+            self.call("First", "task_set_status", "id", "sha", "В работе", {})
+            reply = self.call("First", "task_set_status", "id", "sha", "Готова к передаче",
+                              {}, error=True)
+            self.assertEqual(reply["error"]["message"], "offline")
+
+    def test_personal_mark(self) -> None:
+        root = self.roots["First"]
+        ctx = checkops.CheckerCtx(root, root / "workspace/config/lint.yaml")
+        rid = "RV-270101-001-abcd"
+        journal.append(ctx.journal_path, ctx.journal(), [
+            dict(type="verdict", scope="verify", target_id="test", review_id=rid, verdict="passed"),
+            dict(type="finding", review_id=rid, finding_id="F1"),
+        ])
+        server = checker_server.build_server(ctx)
+        params = dict(review_id=rid, finding_id="F1", mark="верно", owner_statement="Да")
+        with patch.dict(os.environ, self.env("First")), \
+                patch.object(team, "Repo", side_effect=AssertionError):
+            reply = asyncio.run(server.call_tool("review_mark", params)).structured_content
+        self.assertEqual(reply["outcome"], "completed", reply)
+        self.assertEqual(ctx.journal().records[-1]["type"], "mark")
+
+    def test_arbitrary_operation(self) -> None:
+        ctx = self.clients["First"]
+        server = OperationServer("test", ctx=ctx)
+
+        @server.tool("inner", "Вложенная операция", WIKI)
+        def nested() -> dict:
+            (ctx.wiki / "queued.md").write_bytes(b"queued")
+            return {"outcome": "completed"}
+
+        @server.tool("arbitrary", "Новая операция", WIKI)
+        def renamed() -> dict:
+            lease = json.loads(git(self.url, "show", "product-agent-queue:lease"))
+            return {**nested(), "data": lease}
+
+        with patch.dict(os.environ, self.env("First")):
+            reply = asyncio.run(server.call_tool("arbitrary", {})).structured_content
+        self.assertEqual(reply["outcome"], "completed", reply)
+        self.assertEqual(reply["data"]["work"], "arbitrary")
+        self.assertTrue(reply["data"]["token"])
+        self.assertEqual(git(self.url, "show", "main:wiki/queued.md"), "queued")
+        self.assertIsNone(json.loads(git(self.url, "show", "product-agent-queue:lease"))["token"])
+
+    def test_old_ingest_and_checker(self) -> None:
+        root = self.roots["First"]
+        iid = self.begin("First")
+        repo = team.Repo(root, self.env("First"))
+        work = repo.state["work"]
+        # Сбой между записью начала в журнал и сохранением номера ingest.
+        repo.state["work"] = {k: work[k] for k in
+                              ("name", "token", "sources", "private", "choices", "pid")}
+        repo.save()
+        self.call("First")
+        repo.reload()
+        self.assertEqual(repo.state["work"]["iid"], iid)
+        script = """
+import asyncio
+import sys
+from pathlib import Path
+from mcp_checker import checker_server
+from wikicore.checkops import CheckerCtx
+root = Path(sys.argv[1])
+server = checker_server.build_server(CheckerCtx(root, root / "workspace/config/lint.yaml"))
+params = dict(scope="ingest", target_id=sys.argv[2], owner_statement="Extend")
+reply = asyncio.run(server.call_tool("review_extend", params)).structured_content
+assert reply["outcome"] == "completed", reply
+"""
+        subprocess.run([sys.executable, "-B", "-c", script, str(root), iid], check=True,
+                       env={**os.environ, **self.env("First")})
+        repo.fetch()
+        self.assertEqual(repo.lease["token"], work["token"])
+        self.assertEqual(repo.lease["work"], iid)
+        self.call("First", "ingest_finish", iid)
+        journal = git(self.url, "show", "main:workspace/verdicts/journal.jsonl")
+        self.assertIn("extension", journal)
+
+    def test_old_short_operation(self) -> None:
+        root = self.roots["First"]
+        repo = team.Repo(root, self.env("First"))
+        repo.fetch()
+        repo.acquire("interrupted", "wiki_catalog_rebuild")
+        repo.state["work"] = dict(name="wiki_catalog_rebuild", token="interrupted",
+                                  choices={}, private=[], sources={}, pid=os.getpid())
+        repo.save()
+        page = "wiki/partial.md"
+        (root / page).write_bytes(b"partial")
+        reply = self.call("First", error=True)
+        self.assertIn("wiki_catalog_rebuild", reply["error"]["message"])
+        details = reply["error"]["object"]
+        self.assertEqual(details["restored"], [page])
+        self.assertEqual((root / details["saved"][page]).read_bytes(), b"partial")
+        self.assertFalse((root / page).exists())
+        self.call("Second", "wiki_catalog_rebuild")
+
     def test_stale(self):
         old = self.begin("First")
-        self.call("Second", wikiops.wiki_catalog_rebuild, error=True)
+        self.call("Second", "wiki_catalog_rebuild", error=True)
         with patch.object(team.time, "time", return_value=team.time.time() + 4000):
             new = self.begin("Second")
-            self.call("Second", wikiops.ingest_finish, new)
-        result = self.call("First", wikiops.ingest_finish, old, error=True)
+            self.call("Second", "ingest_finish", new)
+        result = self.call("First", "ingest_finish", old, error=True)
         self.assertIn("wiki/SUM-0001-first.md", result["error"]["object"])
         self.assertTrue((self.roots["First"] / "wiki/SUM-0001-second.md").exists())
         self.assertTrue((self.roots["First"] / "raw/doc.md").exists())
@@ -321,7 +457,7 @@ class Team(unittest.TestCase):
     def test_before_push(self):
         iid = self.begin("First")
         with patch.object(team.Repo, "push", side_effect=OpError("dependency_unavailable", "offline")):
-            reply = self.call("First", wikiops.ingest_finish, iid, error=True)
+            reply = self.call("First", "ingest_finish", iid, error=True)
             self.assertIn("error", reply)
         self.assertEqual(git(self.url, "rev-list", "--count", "main"), "1")
         self.call("First")
@@ -340,7 +476,7 @@ class Team(unittest.TestCase):
                 raise OpError("dependency_unavailable", "lost reply")
 
         with patch.object(team.Repo, "push", lost):
-            self.call("First", wikiops.ingest_finish, iid, error=True)
+            self.call("First", "ingest_finish", iid, error=True)
         self.call("First")
         self.call("Second")
         for ctx in self.clients.values():
@@ -348,7 +484,7 @@ class Team(unittest.TestCase):
             self.assertEqual(sum(r.get("stage") == "finished" for r in ctx.log_state().records), 1)
         self.assertEqual(git(self.url, "rev-list", "--count", "main"), "2")
         (self.roots["First"] / "raw/doc.md").unlink()
-        self.call("First", wikiops.source_remove, "raw/doc.md", owner_statement="Remove")
+        self.call("First", "source_remove", "raw/doc.md", owner_statement="Remove")
         self.call("Second")
         self.assertFalse((self.roots["Second"] / "raw/doc.md").exists())
         ctx = self.clients["Second"]
@@ -377,16 +513,22 @@ class LocalRemoval(unittest.TestCase):
             res.warn("source_remove")
         def read(res, ctx):
             res.data["ready"] = True
+        server = OperationServer("test", ctx=ctx)
+
+        @server.tool("sample", "Чтение", READ)
+        def sample() -> dict:
+            return run_op(read, ctx)
+
         with patch.object(team, "raw_sync", delayed):
             team.startup(ctx)
             try:
-                reply = run_op(read, ctx)
+                reply = sample()
                 self.assertIn("Обмен продолжается", reply["error"]["message"])
                 self.assertNotIn("data", reply)
             finally:
                 gate.set()
                 ctx.initial_thread.join(5)
-            self.assertIn("source_remove", run_op(read, ctx)["warnings"])
+            self.assertIn("source_remove", sample()["warnings"])
 
     def test_epub(self):
         from wikicore import conversion, ledger

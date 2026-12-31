@@ -329,20 +329,23 @@ OPERATION_HANDLERS = {
 
 
 def build_server(service):
-    from fastmcp import FastMCP
-    from mcp.types import ToolAnnotations
-    server = FastMCP("product-agent-audit", instructions="Аудит raw→wiki. Запись только workspace/audit. "
+    from wikicore.mcpserver import OperationServer
+    from wikicore.operations import EXTERNAL
+
+    server = OperationServer("product-agent-audit", instructions=(
+                    "Аудит raw→wiki. Запись только workspace/audit. "
                     "Один инструмент обслуживает три действия навыка. Платная check_answers только по разрешённой порции. "
                     "После неизвестного исхода сначала status с data.mode=compact; автоматического повтора нет. "
-                    "Действующие лимиты checker не затрагиваются.")
+                    "Действующие лимиты checker не затрагиваются."))
 
-    @server.tool(name="audit", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
-                  idempotentHint=False, openWorldHint=True), description="Аудит содержательных потерь. operation — внутренний шаг навыка; "
+    @server.tool("audit", "Аудит содержательных потерь. operation — внутренний шаг навыка; "
                   "iteration — название; data — пакет. Запись в workspace/audit. Если требуется перенос, повторите setup. check_answers отправляет платный пакет "
                    "одного источника с независимым лимитом, намерением и кэшем. status: data.mode=compact или полный по умолчанию. "
                    "read_state: kind, source, cursor; для calls/failures/other_cases также id, для calls/other_cases batch_id. "
                    "status/read/read_state/discover без внешней сети. "
-                  "create_plan принимает 1–15 источников; next_batch требует утверждённый список. Детальный контракт в README.md инструмента.")
+                  "create_plan принимает 1–15 источников; next_batch требует утверждённый список. "
+                  "Детальный контракт в README.md инструмента.",
+                 EXTERNAL)
     async def audit(operation: OPERATIONS, iteration: str | None = None, data: dict[str, Any] | None = None) -> dict:
         # check_answers ждёт модель дольше порога тишины клиента: уведомления о ходе работы.
         return await run_with_heartbeat(service.result, operation, iteration, data)

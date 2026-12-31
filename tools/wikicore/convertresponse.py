@@ -11,7 +11,7 @@ def _budget_refused(res,message):
     raise OpError('invalid_argument',message)
 
 
-def compact_convert(ctx,path,expected_sha256,*,call_budget_seconds=None,**kwargs):
+def compact_convert(ctx,path,expected_sha256,*,run=run_op,call_budget_seconds=None,**kwargs):
     budget=call_budget_seconds or ctx.conversion.get('call_budget_seconds',240)
     started=time.monotonic()
     graphics=ctx.conversion.get('graphics') or {}
@@ -25,7 +25,7 @@ def compact_convert(ctx,path,expected_sha256,*,call_budget_seconds=None,**kwargs
                       'бюджет из конфигурации')
         return {'outcome':result['outcome'],'data':{'status':'error','error':result.get('error'),
                 'elapsed_seconds':time.monotonic()-started},'error':result.get('error')}
-    result=run_op(convert,ctx,path,expected_sha256,deadline=started+budget,**kwargs)
+    result=run(convert,ctx,path,expected_sha256,deadline=started+budget,**kwargs)
     details=state_dir(ctx.vault.root,path)/'last-result.json'
     atomic_replace(details,canonical_json(result).encode())
     data=result.get('data',{});graphics=data.get('graphics',{})

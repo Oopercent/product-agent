@@ -2,9 +2,6 @@
 from __future__ import annotations
 
 from typing import Any
-from contextvars import ContextVar
-
-_nested = ContextVar("team_operation", default=False)
 
 ERROR_CODES = frozenset({
     "invalid_argument", "path_forbidden", "not_found", "already_exists",
@@ -95,42 +92,6 @@ class Result:
 
 
 def run_op(fn, *args, **kwargs) -> dict:
-    if not args or _nested.get():
-        return _invoke(fn, *args, **kwargs)
-    ctx = args[0]
-    if "initial_sync" in getattr(ctx, "__dict__", {}):
-        from .team import wait_initial
-        try:
-            wait_initial(ctx)
-        except OpError as exc:
-            return Result().fail(exc)
-    reply = _dispatch(fn, *args, **kwargs)
-    name = getattr(fn, "__name__", None)
-    if name == "source_remove" and reply.get("data", {}).get("preview") is False:
-        ctx.team_notice = None
-    if isinstance(getattr(ctx, "team_notice", None), str) and ctx.team_notice and name != "raw_sync":
-        reply.setdefault("warnings", []).append(ctx.team_notice)
-    return reply
-
-
-def _dispatch(fn, *args, **kwargs) -> dict:
-    import os
-    if not os.getenv("KNOWLEDGE_GIT_URL"):
-        return _invoke(fn, *args, **kwargs)
-    from .team import dispatch
-    token = _nested.set(True)
-    try:
-        return dispatch(fn, args, kwargs, lambda: _invoke(fn, *args, **kwargs))
-    except OpError as exc:
-        return Result().fail(exc)
-    except Exception as exc:
-        return Result().fail(OpError("operation_incomplete",
-            f"Обмен прерван ({type(exc).__name__}). Проверьте локальную копию и повторите raw_sync."))
-    finally:
-        _nested.reset(token)
-
-
-def _invoke(fn, *args, **kwargs) -> dict:
     """Выполнить операцию, вернуть общий формат. fn(res, *args) заполняет Result."""
     res = Result()
     try:
