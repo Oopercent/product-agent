@@ -335,39 +335,39 @@ def build_server(store: RecordStore | None = None, settings: WebSettings | None 
         cfg = wconfig.load("web_search")
         settings = settings or WebSettings.from_config(cfg)
         store = store or RecordStore(Path(cfg.root))
-    mcp = OperationServer("product-agent-web-search", instructions=(
+    server = OperationServer("product-agent-web-search", instructions=(
         "Веб-поиск product-agent. Сначала сохранение записи, затем ответ. Ссылки record_id#n. "
         "Тип материала источника — пометка модели поиска, не доказательство надёжности."))
 
-    @mcp.tool("web_search_run", TOOL_DOC, EXTERNAL)
+    @server.tool("web_search_run", TOOL_DOC, EXTERNAL)
     def web_search_run(task_id: str, query: str, filters: dict | None = None,
                        receipt_mode: Literal["full", "compact"] = "full") -> dict:
         return search_and_record(task_id, query, filters, store=store, settings=settings,
                                  post=post, receipt_mode=receipt_mode)
 
-    @mcp.tool("web_record_read", READ_DOC, READ)
+    @server.tool("web_record_read", READ_DOC, READ)
     def web_record_read(record_id: str, citation_number: int | None = None) -> dict:
         return record_read(store, record_id, citation_number)
 
-    @mcp.tool("web_record_check", CHECK_DOC, READ)
+    @server.tool("web_record_check", CHECK_DOC, READ)
     def web_record_check(record_ids: list[str] | None = None) -> dict:
         return record_check(store, record_ids)
 
-    @mcp.tool("web_page_fetch", FETCH_DOC, EXTERNAL)
+    @server.tool("web_page_fetch", FETCH_DOC, EXTERNAL)
     def web_page_fetch(task_id: str, record_id: str, citation_number: int) -> dict:
         return page_fetch(store, task_id, record_id, citation_number, client=page_client,
                           resolver=resolver)
 
-    @mcp.tool("web_page_read", PAGE_READ_DOC, READ)
+    @server.tool("web_page_read", PAGE_READ_DOC, READ)
     def web_page_read(page_id: str, offset: int = 0, max_chars: int = 20000,
                       view: str = "text") -> dict:
         return WP.page_read(WP.PageStore(store), page_id, offset, max_chars, view)
 
-    @mcp.tool("web_page_excerpt_check", EXCERPT_DOC, READ)
+    @server.tool("web_page_excerpt_check", EXCERPT_DOC, READ)
     def web_page_excerpt_check(page_id: str, excerpt: str) -> dict:
         return WP.excerpt_check(WP.PageStore(store), page_id, excerpt)
 
-    return mcp
+    return server.mcp
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ from functools import wraps
 from inspect import iscoroutinefunction, signature
 from typing import Any
 
-from fastmcp import FastMCP
+import fastmcp
 from mcp.types import ToolAnnotations
 
 from . import team
@@ -13,11 +13,10 @@ from .mcpheartbeat import run_with_heartbeat
 from .operations import Properties, Queue, Sync
 
 
-class OperationServer(FastMCP):
+class OperationServer:
     def __init__(self, name: str, *, instructions: str | None = None,
                  ctx: object | None = None) -> None:
-        super().__init__(name, instructions=instructions)
-        self.properties: dict[str, Properties] = {}
+        self.mcp = fastmcp.FastMCP(name, instructions=instructions)
         self.ctx = ctx
 
     def add_tool(self, tool: Any) -> None:
@@ -37,12 +36,12 @@ class OperationServer(FastMCP):
         annotations = ToolAnnotations(
             readOnlyHint=properties.read_only, idempotentHint=properties.read_only,
             destructiveHint=properties.destructive, openWorldHint=properties.external)
-        register = super().tool(name=name, description=description, annotations=annotations)
+        register = self.mcp.tool(name=name, description=description, annotations=annotations)
 
         def declare(fn: Callable) -> Any:
             if self.ctx is not None:
                 fn = self._entry(name, properties, fn, heartbeat, custom_response)
-            self.properties[name] = properties
+            fn.operation_properties = properties
             return register(fn)
 
         return declare

@@ -59,7 +59,7 @@ def build_server(ctx: Ctx):
     approval_tools.register(server.tool, ctx)
     task_tools.register(server.tool, ctx)
     learn_tools.register(server.tool, ctx)
-    return server
+    return server.mcp
 
 
 def main() -> None:

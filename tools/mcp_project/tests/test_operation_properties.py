@@ -39,7 +39,7 @@ class OperationProperties(unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(os.environ, KNOWLEDGE_GIT_URL=""), \
                 patch.object(team, "Repo", side_effect=AssertionError):
-            reply = await server.call_tool("local", {})
+            reply = await server.mcp.call_tool("local", {})
         self.assertEqual(reply.structured_content, {"outcome": "completed"})
 
     async def test_servers(self) -> None:
@@ -54,9 +54,8 @@ class OperationProperties(unittest.IsolatedAsyncioTestCase):
         queued, allowed, after = {}, set(), set()
         for key, server in servers.items():
             tools = await server.list_tools()
-            self.assertCountEqual(server.properties, [t.name for t in tools])
             for tool in tools:
-                props = server.properties[tool.name]
+                props = tool.fn.operation_properties
                 self.assertEqual(props.read_only, tool.annotations.readOnlyHint)
                 self.assertEqual(props.external, tool.annotations.openWorldHint)
                 if props.queue != Queue.NONE:

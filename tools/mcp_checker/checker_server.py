@@ -161,7 +161,7 @@ def build_server(ctx: checkops.CheckerCtx):
     def review_extend(scope: str, target_id: str, owner_statement: str) -> dict:
         return run_op(checkops.review_extend, ctx, scope, target_id, owner_statement)
 
-    return m
+    return m.mcp
 
 
 def main() -> None:

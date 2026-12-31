@@ -235,7 +235,7 @@ def build_server(reader: WikiReader):
         return reader.call("wiki_graph_read", query=query, page=page, detail=detail, hops=hops,
                            max_heading_level=max_heading_level, cursor=cursor)
 
-    return m
+    return m.mcp
 
 
 async def serve_stdio(reader: WikiReader) -> None:

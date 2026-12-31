@@ -384,7 +384,7 @@ class Team(unittest.TestCase):
             return {**nested(), "data": lease}
 
         with patch.dict(os.environ, self.env("First")):
-            reply = asyncio.run(server.call_tool("arbitrary", {})).structured_content
+            reply = asyncio.run(server.mcp.call_tool("arbitrary", {})).structured_content
         self.assertEqual(reply["outcome"], "completed", reply)
         self.assertEqual(reply["data"]["work"], "arbitrary")
         self.assertTrue(reply["data"]["token"])

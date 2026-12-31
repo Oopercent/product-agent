@@ -349,7 +349,7 @@ def build_server(service):
     async def audit(operation: OPERATIONS, iteration: str | None = None, data: dict[str, Any] | None = None) -> dict:
         # check_answers ждёт модель дольше порога тишины клиента: уведомления о ходе работы.
         return await run_with_heartbeat(service.result, operation, iteration, data)
-    return server
+    return server.mcp
 
 
 if __name__ == "__main__":
