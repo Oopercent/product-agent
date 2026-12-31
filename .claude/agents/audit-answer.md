@@ -1,5 +1,5 @@
 ---
-name: ingest-audit-answer
+name: audit-answer
 description: Отвечает на вопросы аудита исключительно по wiki. Изолированный контекст; получает только вопросы, без источника и эталонных ответов.
 tools:
   - mcp__project__wiki_page_read

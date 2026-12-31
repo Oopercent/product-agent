@@ -1,5 +1,5 @@
 ---
-name: ingest-audit-analyze
+name: audit-analyze
 description: Разбирает один промах аудита по переданным текстам. Доступны только четыре инструмента чтения wiki.
 tools:
   - mcp__project__wiki_page_read

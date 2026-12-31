@@ -39,8 +39,8 @@ AGENTS содержит общие правила. Каждая тема изл�
 | workspace/web_search/, workspace/web_search_personal/ | веб-записи и _ledger.jsonl | сервер поиска; сервер проекта при публикации результата переводит его записи в командную папку |
 | workspace/decisions/, workspace/approved_copies/ | записи решений; эталоны | только специальные операции решений и утверждения |
 | workspace/verdicts/, workspace/verdicts_personal/ | журнал попыток, проверок, замечаний и отметок | только сервер checker и lint внутри ingest_finish |
-| workspace/ingest_audit/<итерация>/ | планы, состояние, обращения и отчёты аудита | только сервер аудита |
-| workspace/dialog_memory/ | правила и эпизоды диалога | только dialog_memory_write |
+| workspace/audit/<итерация>/ | планы, состояние, обращения и отчёты аудита | только сервер аудита |
+| workspace/learn/ | правила и эпизоды диалога | только learn_write |
 | config/, tools/, workspace/config/lint.yaml | конфигурация; код серверов (tools/mcp_*) | обычная запись агента закрыта |
 | workspace/conversion/ | прогресс и пачки конвертации PDF/EPUB | только сервер проекта через convert |
 | workspace/incoming/ | запасной путь для передачи входных файлов | — |
