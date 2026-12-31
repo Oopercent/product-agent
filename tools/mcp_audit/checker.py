@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 
-from mcp_ingest_audit.common import GRADES, digest, number, require
-from mcp_ingest_audit.discovery import snapshot, source_pages, validate_evidence
-from mcp_ingest_audit.state import batch_for, ensure_current, package_name, validate_answers
+from mcp_audit.common import GRADES, digest, number, require
+from mcp_audit.discovery import snapshot, source_pages, validate_evidence
+from mcp_audit.state import batch_for, ensure_current, package_name, validate_answers
 from wikicore import modelcall, modelhttp
 from wikicore.modelcodex import CodexProfile
 
@@ -94,7 +94,7 @@ def parse_grades(reply, ids):
 
 
 def audit_check_answers(settings, store, source, answers, usage=None, *, post=None):
-    from mcp_ingest_audit.common import AuditError
+    from mcp_audit.common import AuditError
     from wikicore.errors import OpError
     from uuid import uuid4
     progress = {"operation": "check_answers", "source": source, "stage": "preflight",
@@ -224,6 +224,6 @@ def _check_answers(settings, store, source, answers, usage=None, *, post=None, p
     stage("check_save")
     store.write("checks/" + store.key(source) + ".json", result)
     if reply.status == "unknown":
-        from mcp_ingest_audit.common import AuditError
+        from mcp_audit.common import AuditError
         raise AuditError("outcome_unknown", "Исход платного обращения неизвестен; повтор заблокирован")
     return {**result, "reused": False, "model_status": reply.status, "api_usage": call["usage"], "cost": call["cost"]}

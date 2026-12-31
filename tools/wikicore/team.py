@@ -20,7 +20,8 @@ QUEUE = "refs/heads/product-agent-queue"
 RAW = ("raw/", "workspace/decisions/", "workspace/web_search/")
 WIKI = ("wiki/", "workspace/approved_copies/", "workspace/verdicts/")
 WEB = "workspace/web_search/_ledger.jsonl"
-PRIVATE = ("workspace/tasks", "workspace/dialog_memory", "workspace/verdicts_personal",
+PRIVATE = ("workspace/tasks", "workspace/learn", "workspace/dialog_memory",
+           "workspace/audit", "workspace/ingest_audit", "workspace/verdicts_personal",
            "workspace/web_search_personal")
 CONFIG = "workspace/config/team.json"
 

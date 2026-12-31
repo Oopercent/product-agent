@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
-from mcp_ingest_audit.common import digest, require, text
-from mcp_ingest_audit.state import check_versions, result_name
+from mcp_audit.common import digest, require, text
+from mcp_audit.state import check_versions, result_name
 
 MARK = re.compile(r"<!-- audit-case:([0-9a-f]{64}) -->\s*\n(.*?)<!-- /audit-case -->", re.S)
 DISPUTED = re.compile(r"^Спорный: (да|нет)\s*$", re.M)

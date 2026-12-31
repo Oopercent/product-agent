@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 import yaml
 
-from mcp_ingest_audit.common import load_settings
+from mcp_audit.common import load_settings
 from mcp_web_search.web_search_server import WebSettings, call_api
 from wikicore import config, modelcall
 from wikicore.graphicsrequest import request_batch

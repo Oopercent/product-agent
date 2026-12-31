@@ -1,6 +1,6 @@
 schema_version: 1
 provider_profile: '%AGENT_CONFIG%'
-output: workspace/ingest_audit
+output: workspace/audit
 batch_size: 5
 min_questions: 1
 max_questions: 20

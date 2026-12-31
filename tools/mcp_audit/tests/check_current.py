@@ -8,13 +8,15 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parents[1]
-from mcp_ingest_audit.common import load_settings
-from mcp_ingest_audit.discovery import discover_sources
+from mcp_audit.common import load_settings
+from mcp_audit.discovery import discover_sources
 from wikicore.fsutil import atomic_replace, sha256_file
 
 ROOT = Path(os.environ["KNOWLEDGE_ROOT"])
 AGENT = Path(os.environ["AGENT_ROOT"])
-OUTPUT = ROOT / "workspace/ingest_audit/development-tests/current"
+if (ROOT / "workspace/ingest_audit").exists():
+    sys.exit("Повторите setup перед проверкой аудита")
+OUTPUT = ROOT / "workspace/audit/development-tests/current"
 AREAS = ["raw", "wiki", "workspace/approved_copies", "workspace/verdicts", "tools/wikicore", "tools/mcp_project",
          "tools/mcp_checker", "tools/mcp_web_search"]
 FILES = ["AGENTS.md", "config/servers.yaml", "workspace/config/lint.yaml"]

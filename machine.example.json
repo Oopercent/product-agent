@@ -2,7 +2,7 @@
   "KNOWLEDGE_ROOT": "<папка базы>",
   "AGENT_ROOT": "<папка агента>",
   "AGENT_CONFIG": "<папка агента>/config/servers.yaml",
-  "AGENT_AUDIT_CONFIG": "<папка агента>/config/ingest-audit.yaml",
+  "AGENT_AUDIT_CONFIG": "<папка агента>/config/audit.yaml",
   "AGENT_PYTHON": "<полный путь к python.exe или python3.13>",
   "AGENT_CHECKS": "off"
 }

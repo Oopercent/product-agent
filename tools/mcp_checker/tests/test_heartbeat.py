@@ -1,6 +1,6 @@
 """Уведомления о ходе работы во время долгих операций MCP.
 
-Проверяется через клиент FastMCP в памяти: платные операции checker и ingest_audit
+Проверяется через клиент FastMCP в памяти: платные операции checker и audit
 выполняются в потоке, а сервер раз в интервал шлёт notifications/progress (при
 progressToken клиента) и notifications/message. Модель не вызывается: операция заменена
 задержкой.
@@ -104,7 +104,7 @@ class HeartbeatTests(unittest.TestCase):
                                                       "retry_owner_statement"]))
 
     def test_audit_tool_sends_progress(self):
-        from mcp_ingest_audit import audit_server as AS
+        from mcp_audit import audit_server as AS
 
         class FakeAudit:
             def result(self, operation, iteration=None, data=None):
@@ -112,7 +112,7 @@ class HeartbeatTests(unittest.TestCase):
                 return {"outcome": "completed", "data": {"operation": operation}}
 
         server = AS.build_server(FakeAudit())
-        result, progress, _ = asyncio.run(call(server, "ingest_audit",
+        result, progress, _ = asyncio.run(call(server, "audit",
                                                {"operation": "status", "iteration": "x"}))
         self.assertEqual(result.data["data"]["operation"], "status")
         self.assertGreaterEqual(len(progress), 2, progress)

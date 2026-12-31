@@ -60,7 +60,7 @@ def check_package(agent, tmp, original, binary):
     data["providers"]["codex"]["executable"] = str(exe)
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     env.update(AGENT_CONFIG=str(config), PYTHONPATH=str(tools),
-               AGENT_AUDIT_CONFIG=str(tmp / "config/ingest-audit.yaml"))
+               AGENT_AUDIT_CONFIG=str(tmp / "config/audit.yaml"))
     newer = tmp / "local/OpenAI/Codex/bin/newer" / binary
     newer.parent.mkdir(parents=True)
     newer.touch()

@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 sys.dont_write_bytecode = True
-from mcp_ingest_audit.common import AuditError, Store, digest, load_settings, require
-from mcp_ingest_audit.discovery import discover_sources, read_material, source_pages
-from mcp_ingest_audit.state import (approve_plan, check_versions, create_iteration, edit_plan, next_batch,
+from mcp_audit.common import AuditError, Store, audit_output, digest, load_settings, require
+from mcp_audit.discovery import discover_sources, read_material, source_pages
+from mcp_audit.state import (approve_plan, check_versions, create_iteration, edit_plan, next_batch,
                                     plan_hash, prepare_questions, reset_source, resume_batch,
                                     save_source_result)
-from mcp_ingest_audit.checker import audit_check_answers, current_instructions
-from mcp_ingest_audit.report import case_id, close_batch, render_report, result_rows
+from mcp_audit.checker import audit_check_answers, current_instructions
+from mcp_audit.report import case_id, close_batch, render_report, result_rows
 from wikicore.errors import OpError
 from wikicore.fsutil import file_lock
 from wikicore.mcpheartbeat import run_with_heartbeat
@@ -33,6 +33,8 @@ class Audit:
         self.post = post
 
     def call(self, operation, iteration=None, data=None):
+        if (self.settings.vault.workspace / "ingest_audit").exists():
+            raise AuditError("operation_incomplete", "Найдена workspace/ingest_audit. Повторите setup.")
         from wikicore.config import checks_problem
         if self.settings.service is None and checks_problem():
             raise AuditError("dependency_unavailable", checks_problem())
@@ -50,6 +52,8 @@ class Audit:
         require(store.exists("plan.json"), "Итерация не создана", "not_found")
         # Зафиксированные параметры запуска не меняются вслед за общей конфигурацией.
         saved = store.read("settings.json")
+        saved["output"] = audit_output(saved["output"])
+        require(saved["output"] == self.settings.output, "Папка итерации не совпадает с настройками")
         settings = replace(self.settings, **{k: saved[k] for k in SAVED_SETTINGS})
         store = Store(settings, iteration)
         with (nullcontext() if operation in UNLOCKED else file_lock(store.path("product-agent-audit.lock"))):
@@ -324,24 +328,24 @@ OPERATION_HANDLERS = {
 }
 
 
-def build_server(audit):
+def build_server(service):
     from fastmcp import FastMCP
     from mcp.types import ToolAnnotations
-    server = FastMCP("product-agent-ingest-audit", instructions="Аудит raw→wiki. Запись только workspace/ingest_audit. "
+    server = FastMCP("product-agent-audit", instructions="Аудит raw→wiki. Запись только workspace/audit. "
                     "Один инструмент обслуживает три действия навыка. Платная check_answers только по разрешённой порции. "
                     "После неизвестного исхода сначала status с data.mode=compact; автоматического повтора нет. "
                     "Действующие лимиты checker не затрагиваются.")
 
-    @server.tool(name="ingest_audit", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+    @server.tool(name="audit", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                   idempotentHint=False, openWorldHint=True), description="Аудит содержательных потерь. operation — внутренний шаг навыка; "
-                  "iteration — название; data — пакет. Запись только в папку аудита. check_answers отправляет платный пакет "
+                  "iteration — название; data — пакет. Запись в workspace/audit. Если требуется перенос, повторите setup. check_answers отправляет платный пакет "
                    "одного источника с независимым лимитом, намерением и кэшем. status: data.mode=compact или полный по умолчанию. "
                    "read_state: kind, source, cursor; для calls/failures/other_cases также id, для calls/other_cases batch_id. "
                    "status/read/read_state/discover без внешней сети. "
                   "create_plan принимает 1–15 источников; next_batch требует утверждённый список. Детальный контракт в README.md инструмента.")
-    async def ingest_audit(operation: OPERATIONS, iteration: str | None = None, data: dict[str, Any] | None = None) -> dict:
+    async def audit(operation: OPERATIONS, iteration: str | None = None, data: dict[str, Any] | None = None) -> dict:
         # check_answers ждёт модель дольше порога тишины клиента: уведомления о ходе работы.
-        return await run_with_heartbeat(audit.result, operation, iteration, data)
+        return await run_with_heartbeat(service.result, operation, iteration, data)
     return server
 
 

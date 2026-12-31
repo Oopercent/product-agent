@@ -1027,7 +1027,7 @@ async def mcp_checks(ctx):
             "ingest_finish", "ingest_cancel", "wiki_page_list", "wiki_page_read", "wiki_page_search",
             "wiki_graph_read", "wiki_page_create", "wiki_page_replace", "wiki_page_patch",
             "wiki_page_correct_batch", "wiki_catalog_rebuild", "convert",
-            "dialog_memory_read", "dialog_memory_list", "dialog_memory_write"}
+            "learn_read", "learn_list", "learn_write"}
         check("mcp exact tools", set(tools) == expected,
               str({"missing": sorted(expected - set(tools)), "unexpected": sorted(set(tools) - expected)}))
         check("mcp tool count", len(tools) == len(expected), str(len(tools)))

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from wikicore import dialogmemory as D
+from wikicore import learn as D
 from wikicore.errors import run_op
 from wikicore.paths import Vault
 
@@ -27,7 +27,7 @@ def digest(data):
 
 class MemoryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="product-agent-dialog-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="product-agent-learn-")
         self.root = Path(self.tmp.name) / "vault"
         self.root.mkdir()
         self.ctx = SimpleNamespace(vault=Vault(self.root))
@@ -40,25 +40,25 @@ class MemoryTests(unittest.TestCase):
         with D._lock(self.ctx):
             pass
         self.before = self.protected()
-        self.area = self.root / "workspace/dialog_memory"
+        self.area = self.root / "workspace/learn"
         self.addCleanup(self.tmp.cleanup)
 
     def protected(self):
         return {p.relative_to(self.root).as_posix(): p.read_bytes() if p.is_file() else None
                 for p in self.root.rglob("*")
-                if "dialog_memory" not in p.relative_to(self.root).parts}
+                if "learn" not in p.relative_to(self.root).parts}
 
     def tearDown(self):
         self.assertEqual(self.before, self.protected(), "изменена посторонняя область")
 
     def write(self, path=RULE, action="create", **kwargs):
-        return run_op(D.dialog_memory_write, self.ctx, path, action, **kwargs)
+        return run_op(D.learn_write, self.ctx, path, action, **kwargs)
 
     def read(self, path=RULE):
-        return run_op(D.dialog_memory_read, self.ctx, path)
+        return run_op(D.learn_read, self.ctx, path)
 
     def listing(self, prefix=None):
-        return run_op(D.dialog_memory_list, self.ctx, prefix)
+        return run_op(D.learn_list, self.ctx, prefix)
 
     def ok(self, result):
         self.assertEqual(result["outcome"], "completed", result)
@@ -68,6 +68,17 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "not_applied", result)
         self.assertEqual(result["error"]["code"], code, result)
         return result["error"].get("object")
+
+    def test_setup_required(self):
+        old = self.area.with_name("dialog_memory")
+        old.mkdir()
+        try:
+            for result in (self.listing(), self.read(), self.write(content="test")):
+                self.error(result, "operation_incomplete")
+                self.assertIn("setup", result["error"]["message"])
+            self.assertFalse(self.area.exists())
+        finally:
+            old.rmdir()
 
     def test_absent_create_read_list(self):
         self.assertEqual(self.ok(self.listing())["items"], [])
@@ -327,15 +338,15 @@ class MemoryTests(unittest.TestCase):
             # Только локальная таблица регистрации, без Client, транспорта и call_tool.
             return await server.list_tools()
         tools = {t.name: t for t in asyncio.run(inspect())}
-        for name in ("dialog_memory_read", "dialog_memory_list", "dialog_memory_write"):
+        for name in ("learn_read", "learn_list", "learn_write"):
             self.assertIn(name, tools)
             ann = tools[name].annotations
-            self.assertEqual(ann.read_only_hint, name != "dialog_memory_write")
+            self.assertEqual(ann.read_only_hint, name != "learn_write")
             self.assertFalse(ann.open_world_hint)
             self.assertFalse(ann.destructive_hint)
             self.assertIn(".history", tools[name].description)
-        self.assertIn("65536", tools["dialog_memory_write"].description)
-        self.assertIn("16384", tools["dialog_memory_write"].description)
+        self.assertIn("65536", tools["learn_write"].description)
+        self.assertIn("16384", tools["learn_write"].description)
         self.assertFalse(self.area.exists())
 
 

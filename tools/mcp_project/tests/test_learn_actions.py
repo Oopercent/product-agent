@@ -10,7 +10,7 @@ from unittest.mock import patch
 import yaml
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore import dialogmemory as D, dialogstructured as S
+from wikicore import learn as D, learn_actions as S
 from wikicore.errors import run_op
 from wikicore.paths import Vault
 
@@ -20,13 +20,13 @@ class Actions(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ctx = SimpleNamespace(vault=Vault(Path(tmp.name)))
-        self.area = self.ctx.vault.workspace / "dialog_memory"
+        self.area = self.ctx.vault.workspace / "learn"
         self.ep = dict(session_id="test: #1", stage_range="yes: #one", verdict="mixed",
                        signals=["реплика"], diagnosis="Диагноз.", request_id="episode")
         self.rule = dict(polarity="do", status="active", text="Текст", request_id="rule")
 
     def write(self, action, **args):
-        return run_op(D.dialog_memory_write, self.ctx, action=action, **args)
+        return run_op(D.learn_write, self.ctx, action=action, **args)
 
     def ok(self, action, **args):
         res = self.write(action, **args)
@@ -83,7 +83,7 @@ class Actions(unittest.TestCase):
             rows = list(pool.map(add, ["one", "two"]))
         self.assertEqual(sorted(r["rule_id"] for r in rows), ["R-025", "R-026"])
         self.assertEqual((self.area / inactive).read_bytes().decode(), existing)
-        latest = run_op(D.dialog_memory_read, self.ctx, "dialog-rules.md")["data"]["sha256"]
+        latest = run_op(D.learn_read, self.ctx, "dialog-rules.md")["data"]["sha256"]
         created = self.ok("episode_create", **self.ep)
         edit = self.ok("rule_update", rule_id="R-025", expected_sha256=latest,
                        add_evidence=created["episode_id"])
@@ -146,11 +146,11 @@ class Actions(unittest.TestCase):
         source = self.area / rule["path"]
         original = source.read_bytes()
         source.write_bytes(original + b"later")
-        res = run_op(D.dialog_memory_list, self.ctx)
+        res = run_op(D.learn_list, self.ctx)
         self.assertEqual(res["error"]["code"], "version_conflict")
         self.assertEqual(source.read_bytes(), original + b"later")
         source.write_bytes(original)
-        self.assertEqual(run_op(D.dialog_memory_list, self.ctx)["outcome"], "completed")
+        self.assertEqual(run_op(D.learn_list, self.ctx)["outcome"], "completed")
         self.assertEqual(source.read_bytes(), "# Правила диалога\n".encode())
         moved = (self.area / "dialog-rules-inactive.md").read_bytes().decode()
         self.assertEqual(moved.count("### R-001 · do · hypothesis"), 1)
@@ -159,7 +159,7 @@ class Actions(unittest.TestCase):
         async def run():
             async with Client(build_server(self.ctx)) as client:
                 async def write(**args):
-                    reply = await client.call_tool("dialog_memory_write", args)
+                    reply = await client.call_tool("learn_write", args)
                     return reply.structured_content["data"]
                 path = "episodes/E-2001-01-01-01.md"
                 a = await write(path=path, action="create", content="x")

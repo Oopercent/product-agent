@@ -4,14 +4,14 @@
     "checker",
     "project",
     "web_search",
-    "ingest_audit"
+    "audit"
   ],
   "permissions": {
     "allow": [
       "mcp__project__calculation_read",
       "mcp__project__decision_read",
-      "mcp__project__dialog_memory_list",
-      "mcp__project__dialog_memory_read",
+      "mcp__project__learn_list",
+      "mcp__project__learn_read",
       "mcp__project__handoff_read",
       "mcp__project__ingest_status",
       "mcp__project__result_export",

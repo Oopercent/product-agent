@@ -1,8 +1,8 @@
-"""Структурные операции памяти. Вызываются под общей блокировкой dialog-memory."""
+"""Структурные операции памяти. Вызываются под общей блокировкой learn."""
 import json
 import re
 
-from . import dialogmemory as memory
+from . import learn as memory
 from .errors import OpError
 from .fsutil import atomic_create, atomic_replace, canonical_json, local_date, record_sha256, seal, sha256_bytes
 

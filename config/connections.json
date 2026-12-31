@@ -34,7 +34,7 @@
         "web_search"
       ]
     },
-    "ingest_audit": {
+    "audit": {
       "type": "stdio",
       "command": "py",
       "args": [
@@ -42,7 +42,7 @@
         "-B",
         "launch.py",
         "machine.json",
-        "ingest_audit"
+        "audit"
       ],
       "timeout": 2400000
     }

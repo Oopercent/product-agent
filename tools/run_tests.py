@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SERVERS = ("mcp_project", "mcp_checker", "mcp_web_search", "mcp_ingest_audit")
+SERVERS = ("mcp_project", "mcp_checker", "mcp_web_search", "mcp_audit")
 TIMEOUT = 900
 
 

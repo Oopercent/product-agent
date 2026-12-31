@@ -55,7 +55,7 @@ def main():
         launch.write_json(agent / "machine.json", dict(
             AGENT_ROOT=str(agent), KNOWLEDGE_ROOT=str(folder / "base"),
             AGENT_CONFIG=str(agent / "config/servers.yaml"),
-            AGENT_AUDIT_CONFIG=str(agent / "config/ingest-audit.yaml"),
+            AGENT_AUDIT_CONFIG=str(agent / "config/audit.yaml"),
             AGENT_CHECKS="off", AGENT_PYTHON=sys.executable,
             AGENT_PANDOC=shutil.which("pandoc"), AGENT_JAVA=shutil.which("java"),
             AGENT_GRAPHVIZ_DOT=shutil.which("dot"), AGENT_PLANTUML_JAR=str(jar)))

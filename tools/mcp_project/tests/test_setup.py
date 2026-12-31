@@ -40,6 +40,70 @@ class SetupTests(unittest.TestCase):
     def paths(self, *names):
         return [str(self.agent / name) for name in names]
 
+    def test_workspace_resume(self):
+        ws = self.agent / "base/workspace"
+        memory, audit = ws / "dialog_memory", ws / "ingest_audit"
+        memory.mkdir(parents=True)
+        audit.mkdir()
+        (memory / "dialog-rules.md").write_bytes(b"rules")
+        (audit / "settings.json").write_bytes(b"snapshot")
+        (ws / "audit").mkdir()
+        with self.assertRaisesRegex(SystemExit, "ingest_audit.*audit"):
+            self.apply_setup()
+        self.assertTrue(memory.exists())
+        (ws / "audit").rmdir()
+        rename = Path.rename
+
+        def busy(path, target):
+            if path == audit:
+                raise PermissionError("busy")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", busy), self.assertRaisesRegex(SystemExit, "Claude Code.*setup"):
+            self.apply_setup()
+        self.assertTrue((ws / "learn").is_dir())
+        self.assertTrue(audit.is_dir())
+        self.assertFalse((ws / "audit").exists())
+        self.apply_setup()
+        self.apply_setup()
+        self.assertEqual((ws / "learn/dialog-rules.md").read_bytes(), b"rules")
+        self.assertEqual((ws / "audit/settings.json").read_bytes(), b"snapshot")
+
+    def test_preserve_local_servers(self):
+        mcp = self.agent / ".mcp.json"
+        launch.write_json(mcp, {"mcpServers": {"ingest_audit": {}, "user": {"command": "custom"}}})
+        launch.write_json(self.local, dict(enabledMcpjsonServers=["user", "ingest_audit"],
+            permissions=dict(ask=["mcp__ingest_audit__ingest_audit", "custom"],
+                             allow=["mcp__project__dialog_memory_read"])))
+        self.apply_setup(ext=None)
+        servers = launch.read(mcp)["mcpServers"]
+        self.assertNotIn("ingest_audit", servers)
+        self.assertEqual(servers["user"]["command"], "custom")
+        local = launch.read(self.local)
+        self.assertCountEqual(local["enabledMcpjsonServers"], servers)
+        self.assertEqual(local["permissions"]["ask"], ["mcp__audit__audit", "custom"])
+        self.assertEqual(local["permissions"]["allow"], ["mcp__project__learn_read"])
+
+    def test_machine_audit_path(self):
+        root = self.agent / "base"
+        launch.new_base(root, SOURCE, [])
+        self.assertTrue((root / "workspace/learn").is_dir())
+        self.assertTrue((root / "workspace/audit").is_dir())
+        (self.agent / "tools/wikicore").mkdir(parents=True)
+        default = self.agent / "config/audit.yaml"
+        custom = self.agent / "ingest-audit.yaml"
+        for path in (default, custom):
+            path.touch()
+        machine = self.agent / "separate.json"
+        for path, expected in ((self.agent / "config/ingest-audit.yaml", default), (custom, custom)):
+            data = dict(AGENT_ROOT=str(self.agent), KNOWLEDGE_ROOT=str(root),
+                        AGENT_PYTHON=sys.executable, AGENT_CHECKS="off",
+                        AGENT_CONFIG=str(SOURCE / "config/servers.yaml"), AGENT_AUDIT_CONFIG=str(path))
+            launch.write_json(machine, data)
+            with patch.object(sys, "argv", ["launch.py", str(machine), "setup"]), patch("builtins.print"):
+                launch.main()
+            self.assertEqual(launch.read(machine), dict(data, AGENT_AUDIT_CONFIG=str(expected)))
+
     def test_real_links(self):
         for name in ("ext", "other"):
             ext = self.agent / name
@@ -86,7 +150,7 @@ class SetupTests(unittest.TestCase):
         data = dict(AGENT_ROOT=str(SOURCE), KNOWLEDGE_ROOT=str(root),
                     AGENT_PYTHON=sys.executable, AGENT_CHECKS="off",
                     AGENT_CONFIG=str(SOURCE / "config/servers.yaml"),
-                    AGENT_AUDIT_CONFIG=str(SOURCE / "config/ingest-audit.yaml"))
+                    AGENT_AUDIT_CONFIG=str(SOURCE / "config/audit.yaml"))
         launch.write_json(machine, data)
         with patch.object(sys, "platform", "darwin"), patch.object(launch, "ensure_junction"):
             launch.setup(self.agent, root, data)

@@ -12,10 +12,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parents[1]
-from mcp_ingest_audit.audit_server import Audit, build_server
-from mcp_ingest_audit.common import Settings, Store, digest
-from mcp_ingest_audit.checker import UsagePost
-from mcp_ingest_audit.report import case_id
+from mcp_audit.audit_server import Audit, build_server
+from mcp_audit.common import Settings, Store, digest
+from mcp_audit.checker import UsagePost
+from mcp_audit.report import case_id
 from wikicore.config import ModelService, Provider
 
 import tempfile  # noqa: E402
@@ -160,6 +160,28 @@ class Tests(unittest.TestCase):
                     "completeness": "complete", "evidence": [{"page": f"SUM-{i:04d}-source.md", "title": f"Страница {i}", "section": "Условия", "quote": "Требуется согласие."}]}
         self.call("save_result", iteration, source=source, analyses=[analysis])
 
+    def test_00_resume_migrated_iteration(self):
+        folder = self.root / "workspace/audit"
+        old = folder.with_name("ingest_audit")
+        name = "legacy"
+        plan = self.call("create_plan", name, sources=self.selected[:1])
+        snapshot = folder / name / "settings.json"
+        original = snapshot.read_bytes().replace(b"workspace/audit", b"workspace/ingest_audit")
+        self.assertIn(b"workspace/ingest_audit", original)
+        snapshot.write_bytes(original)
+        folder.rename(old)
+        try:
+            for op in ("create_plan", "status"):
+                result = self.audit.result(op, name, {"sources": self.selected[:1]})
+                self.assertIn("setup", result["error"]["message"])
+                self.assertFalse(folder.exists())
+        finally:
+            old.rename(folder)
+        self.assertEqual(self.call("status", name)["settings"]["output"], "workspace/audit")
+        self.call("approve_plan", name, expected_plan_sha256=plan["plan_sha256"], owner_statement="Утверждаю")
+        self.assertTrue(self.call("next_batch", name)["batch"]["sources"])
+        self.assertEqual(snapshot.read_bytes(), original)
+
     def test_01_discovery_plan(self):
         found = self.call("discover")
         second = next(s for s in found["sources"] if s["path"] == "raw/source-2.md")
@@ -261,7 +283,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.model.calls, 5)
 
     def test_invalid_grade_sets(self):
-        from mcp_ingest_audit.checker import parse_grades
+        from mcp_audit.checker import parse_grades
         from types import SimpleNamespace
         good = [{"question_id": q, "grade": "верно", "reason": "ответ совпал"} for q in ("1", "2")]
         for rows in ([good[0]] * 2, good[:1], [good[0], {**good[1], "reason": "   "}]):
@@ -316,8 +338,8 @@ class Tests(unittest.TestCase):
 
     def test_06_provenance_tables_model_and_metrics(self):
         from dataclasses import replace
-        from mcp_ingest_audit.common import usage_record
-        from mcp_ingest_audit.checker import costs
+        from mcp_audit.common import usage_record
+        from mcp_audit.checker import costs
         original = self.root / "raw/book.pdf"
         original.write_bytes(b"synthetic original, not a PDF for conversion")
         sha = __import__("hashlib").sha256(original.read_bytes()).hexdigest()
@@ -409,9 +431,9 @@ class Tests(unittest.TestCase):
                 return original(obj, name, value, create)
             old_calls = self.model.calls
             if label == "preflight":
-                context = patch("mcp_ingest_audit.checker.source_pages", side_effect=OpError("not_found", "SECRET", "SECRET"))
+                context = patch("mcp_audit.checker.source_pages", side_effect=OpError("not_found", "SECRET", "SECRET"))
             elif label == "transport":
-                context = patch("mcp_ingest_audit.checker.modelcall.chat", side_effect=RuntimeError("SECRET"))
+                context = patch("mcp_audit.checker.modelcall.chat", side_effect=RuntimeError("SECRET"))
             else:
                 context = patch.object(Store, "write", failing_write)
             with context:
@@ -469,7 +491,7 @@ class Tests(unittest.TestCase):
         page.unlink()
         store = self.new_case("cannot-save-diagnostics")
         old_calls = self.model.calls
-        with patch("mcp_ingest_audit.checker.source_pages", side_effect=RuntimeError("SECRET")), \
+        with patch("mcp_audit.checker.source_pages", side_effect=RuntimeError("SECRET")), \
              patch.object(Store, "write", side_effect=OSError("SECRET")):
             result = self.audit.result("check_answers", "cannot-save-diagnostics", {"source": "raw/source-2.md", "answers": self.answers("raw/source-2.md")})
         self.assertFalse(result["diagnostics"]["diagnostics_saved"])
@@ -489,7 +511,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.call("check_answers", "not-sent", source=source, answers=self.answers(source))["valid"])
         store = self.new_case("parse-crash")
         old_calls = self.model.calls
-        with patch("mcp_ingest_audit.checker.parse_grades", side_effect=RuntimeError("SECRET")):
+        with patch("mcp_audit.checker.parse_grades", side_effect=RuntimeError("SECRET")):
             result = self.audit.result("check_answers", "parse-crash", {"source": source, "answers": self.answers(source)})
         self.assertEqual(result["diagnostics"]["send_state"], "received")
         self.assertEqual(store.records("calls")[0]["status"], "received")
@@ -500,7 +522,7 @@ class Tests(unittest.TestCase):
 
     def test_12_other_source_coverage(self):
         from copy import deepcopy
-        from mcp_ingest_audit.report import render_report
+        from mcp_audit.report import render_report
         source = "raw/coverage.md"
         (self.root / source).write_text("# Источник\nФормула: A-B. Границы: -100 и +100.\n", encoding="utf-8")
         related = "SUM-0090-coverage.md"
@@ -585,7 +607,7 @@ class Tests(unittest.TestCase):
 
     def test_13_resume_incomplete_batch(self):
         from copy import deepcopy
-        from mcp_ingest_audit.report import render_report
+        from mcp_audit.report import render_report
         source = "raw/source-2.md"
         iteration = "resume-incomplete"
         store = self.new_case(iteration)
@@ -677,8 +699,8 @@ class Tests(unittest.TestCase):
             server = build_server(self.audit)
             async with Client(server) as client:
                 tools = await client.list_tools()
-                self.assertEqual([t.name for t in tools], ["ingest_audit"])
-                result = await client.call_tool("ingest_audit", {"operation": "discover"})
+                self.assertEqual([t.name for t in tools], ["audit"])
+                result = await client.call_tool("audit", {"operation": "discover"})
                 self.assertFalse(result.is_error)
         asyncio.run(check())
 
@@ -713,7 +735,7 @@ class Tests(unittest.TestCase):
         async def check():
             async with Client(build_server(self.audit)) as client:
                 async def request(operation, **data):
-                    result = await client.call_tool("ingest_audit", {"operation": operation,
+                    result = await client.call_tool("audit", {"operation": operation,
                                                     "iteration": iteration, "data": data})
                     self.assertFalse(result.is_error)
                     return result.structured_content

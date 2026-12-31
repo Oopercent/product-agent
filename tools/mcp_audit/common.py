@@ -67,11 +67,19 @@ def usage_record(value):
     return {"available": True, **{k: value[k] for k in ("event_id", "role", "origin")}, **vals}
 
 
+def audit_output(value):
+    parts = split_rel(value)
+    if parts[:2] == ["workspace", "ingest_audit"]:
+        parts[1] = "audit"
+    require(parts[:2] == ["workspace", "audit"], "Вывод разрешён только в workspace/audit")
+    return "/".join(parts)
+
+
 @dataclass
 class Settings:
     root: Path
     service: ModelService | None
-    output: str = "workspace/ingest_audit"
+    output: str = "workspace/audit"
     batch_size: int = 5
     min_questions: int = 1
     max_questions: int = 20
@@ -86,8 +94,7 @@ class Settings:
 
     def __post_init__(self):
         self.vault = Vault(self.root)
-        parts = split_rel(self.output)
-        require(parts[:2] == ["workspace", "ingest_audit"], "Вывод разрешён только в workspace/ingest_audit")
+        self.output = audit_output(self.output)
         for key in ("batch_size", "min_questions", "max_questions", "short_min", "short_max",
                     "requests_per_source_batch", "read_chars"):
             v = getattr(self, key)

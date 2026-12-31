@@ -1,8 +1,8 @@
 """План, порции, версии и сохранение результата до изменения статуса."""
 from __future__ import annotations
 
-from mcp_ingest_audit.common import REASONS, TYPES, Store, digest, require, text
-from mcp_ingest_audit.discovery import discover_sources, snapshot, source_pages, validate_evidence
+from mcp_audit.common import REASONS, TYPES, Store, digest, require, text
+from mcp_audit.discovery import discover_sources, snapshot, source_pages, validate_evidence
 
 
 def create_iteration(settings, iteration, selected=None, from_iteration=None):
@@ -153,7 +153,7 @@ def resume_batch(settings, store, batch_id, sources, owner_statement):
                         for c in store.records("calls")), "Есть неизвестный исход", "outcome_unknown")
         package = store.read(package_name(store, source))
         checked = store.read("checks/" + store.key(source) + ".json")
-        from mcp_ingest_audit.checker import current_instructions
+        from mcp_audit.checker import current_instructions
         require(current_instructions(settings, checked), "Инструкция проверки изменилась", "version_conflict")
         origin = prior.get("check_origins", {}).get(source, batch_id)
         require(checked.get("valid") and checked.get("batch_id") == origin
@@ -210,7 +210,7 @@ def prepare_questions(settings, store, source, questions, size_class="short", co
         ids.add(q["question_id"])
         require(q["loss_type"] in types, "Неизвестный тип вопроса")
         if normalize_ws(q["quote"]) not in source_text:
-            from mcp_ingest_audit.common import AuditError
+            from mcp_audit.common import AuditError
             raise AuditError("invalid_argument", "Выдержка вопроса отсутствует в источнике",
                              {"stage": "quote_validation", "question_id": q["question_id"],
                               "normalization": "unicode_whitespace_v1", "quote_chars": len(q["quote"]),
@@ -249,7 +249,7 @@ def save_source_result(settings, store, source, analyses, usage=None):
     ensure_current(settings, store, source)
     package = store.read(package_name(store, source))
     checked = store.read("checks/" + store.key(source) + ".json")
-    from mcp_ingest_audit.checker import current_instructions
+    from mcp_audit.checker import current_instructions
     require(current_instructions(settings, checked), "Инструкция проверки изменилась", "version_conflict")
     require(checked.get("valid") and checked["snapshot"] == package["snapshot"], "Нет действующей проверки")
     if "resumes" in batch:

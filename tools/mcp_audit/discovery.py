@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-from mcp_ingest_audit.common import AuditError, Settings, digest, require
+from mcp_audit.common import AuditError, Settings, digest, require
 from wikicore.catalog import build
 from wikicore.conversion import load_state, pair_status
 from wikicore.extract import extract, fmt_of

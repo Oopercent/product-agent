@@ -19,7 +19,7 @@ EPISODE_RE = re.compile(r"episodes/E-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}\.md\Z")
 
 
 def _area(ctx):
-    return ctx.vault.workspace / "dialog_memory"
+    return ctx.vault.workspace / "learn"
 
 
 def _resolve(ctx, path):
@@ -58,8 +58,10 @@ def _text(data):
 
 @contextmanager
 def _lock(ctx):
-    from .dialogstructured import recover
-    with file_lock(lock_path_for(ctx.vault.root, "dialog-memory")):
+    from .learn_actions import recover
+    if (ctx.vault.workspace / "dialog_memory").exists():
+        raise OpError("operation_incomplete", "Найдена workspace/dialog_memory. Повторите setup.")
+    with file_lock(lock_path_for(ctx.vault.root, "learn")):
         try:
             recover(ctx)
         except OpError as err:
@@ -69,7 +71,7 @@ def _lock(ctx):
         yield
 
 
-def dialog_memory_read(res, ctx, path):
+def learn_read(res, ctx, path):
     with _lock(ctx):
         _, target = _resolve(ctx, path)
         if not target.exists():
@@ -78,7 +80,7 @@ def dialog_memory_read(res, ctx, path):
         res.data.update(content=_text(data), sha256=sha256_bytes(data), bytes=len(data))
 
 
-def dialog_memory_list(res, ctx, prefix=None):
+def learn_list(res, ctx, prefix=None):
     if prefix is not None and not isinstance(prefix, str):
         raise OpError("invalid_path", "prefix должен быть строкой")
     with _lock(ctx):
@@ -129,9 +131,9 @@ def _snapshot(ctx, rel, data, sha):
         raise
 
 
-def dialog_memory_write(res, ctx, path=None, action=None, content=None, expected_sha256=None,
-                        old_str=None, new_str=None, **fields):
-    from .dialogstructured import FIELDS, write_locked
+def learn_write(res, ctx, path=None, action=None, content=None, expected_sha256=None,
+                old_str=None, new_str=None, **fields):
+    from .learn_actions import FIELDS, write_locked
     with _lock(ctx):
         fields = {k: v for k, v in fields.items() if v is not None}
         if action in FIELDS:
@@ -203,22 +205,22 @@ def dialog_memory_write(res, ctx, path=None, action=None, content=None, expected
 def register(m, ctx, tool, RO, WR):  # noqa: N803
     scope = ("Только dialog-rules.md, dialog-rules-inactive.md и "
              "episodes/E-ГГГГ-ММ-ДД-NN.md (NN — две цифры), регистр значим. "
-             "Пути от <storage.root>/workspace/dialog_memory; .history недоступна. Перед доступом "
+             "Пути от <storage.root>/workspace/learn; .history недоступна. Перед доступом "
              "сервер завершает прерванную структурную запись или сообщает конфликт версий. ")
 
-    @tool("dialog_memory_read", scope + "Читает файл целиком без усечения: content, "
+    @tool("learn_read", scope + "Читает файл целиком без усечения: content, "
           "sha256 исходных байтов, bytes.", RO)
     def read(path: str) -> dict:
-        return run_op(dialog_memory_read, ctx, path)
+        return run_op(learn_read, ctx, path)
 
-    @tool("dialog_memory_list", scope + "Возвращает data.items: path, bytes, "
+    @tool("learn_list", scope + "Возвращает data.items: path, bytes, "
           "sha256 существующих разрешённых файлов, сортировка по пути, максимум 1000 "
           "(предупреждение при усечении). prefix — префикс относительного пути. "
-          "Отсутствующая папка даёт пустой список; папки не создаёт.", RO)
+          "Если требуется перенос, повторите setup. Иначе при отсутствии папки список пуст.", RO)
     def listing(prefix: str | None = None) -> dict:
-        return run_op(dialog_memory_list, ctx, prefix)
+        return run_op(learn_list, ctx, prefix)
 
-    @tool("dialog_memory_write", scope + "create(content) — только новый файл, создаёт "
+    @tool("learn_write", scope + "create(content) — только новый файл, создаёт "
           "родителей; append(content, expected_sha256) — добавляет точно в конец без LF "
           "от себя; str_replace(old_str, new_str, expected_sha256) — ровно одно вхождение "
           "(включая перекрывающиеся), old_str непустой и не равен new_str, пустой new_str "
@@ -252,7 +254,7 @@ def register(m, ctx, tool, RO, WR):  # noqa: N803
               conflicts: list[str] | None = None, supersedes: list[str] | None = None,
               archive_reason: str | None = None, add_evidence: str | None = None,
               add_conflict: str | None = None) -> dict:
-        return run_op(dialog_memory_write, ctx, path, action, content, expected_sha256,
+        return run_op(learn_write, ctx, path, action, content, expected_sha256,
                       old_str, new_str, session_id=session_id, stage_range=stage_range,
                       verdict=verdict, signals=signals, diagnosis=diagnosis, request_id=request_id,
                       episode_id=episode_id, rule_id=rule_id, text=text, polarity=polarity,

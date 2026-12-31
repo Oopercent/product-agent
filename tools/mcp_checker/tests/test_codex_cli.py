@@ -421,7 +421,7 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(reply.usage, usage)
 
     def test_strict_schema(self):
-        from mcp_ingest_audit.checker import GRADES_SCHEMA
+        from mcp_audit.checker import GRADES_SCHEMA
 
         def check(s, path="$"):
             types = s["type"] if isinstance(s["type"], list) else [s["type"]]
@@ -501,9 +501,9 @@ services:
                 self.assertIsNotNone(c.checker_problem, old)
             # аудит: модель из провайдера, CHECKER_MODEL не нужна
             cfg.write_text(base, encoding="utf-8")
-            audit = self.dir / "ingest-audit.yaml"
+            audit = self.dir / "audit.yaml"
             audit.write_text(f"schema_version: 1\nprovider_profile: '{cfg}'\n", encoding="utf-8")
-            from mcp_ingest_audit.common import load_settings
+            from mcp_audit.common import load_settings
             st = load_settings(audit)
             self.assertEqual((st.model, st.service.provider.protocol),
                              ("gpt-6.2-astra", "codex_cli"))

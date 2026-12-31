@@ -4,7 +4,7 @@ import re
 import unittest
 
 from mcp_checker import checker_server
-from mcp_ingest_audit import audit_server
+from mcp_audit import audit_server
 from mcp_project import project_server
 from mcp_web_search import web_search_server
 from wikicore import wikiro
@@ -21,7 +21,7 @@ class ServerDocumentation(unittest.IsolatedAsyncioTestCase):
             "project": project_server.build_server(stub),
             "checker": checker_server.build_server(stub),
             "web_search": web_search_server.build_server(store=stub, settings=stub),
-            "ingest_audit": audit_server.build_server(stub),
+            "audit": audit_server.build_server(stub),
             "wiki_ro": wikiro.build_server(stub),
         }
         for name, server in servers.items():

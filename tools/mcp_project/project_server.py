@@ -273,8 +273,8 @@ def build_server(ctx: Ctx):
         raise SystemExit(1) from None
     approval.register(m, ctx, tool, RO, WR)
     taskops.register(m, ctx, tool, RO, WR)
-    from wikicore import dialogmemory
-    dialogmemory.register(m, ctx, tool, RO, WR)
+    from wikicore import learn
+    learn.register(m, ctx, tool, RO, WR)
     return m
 
 

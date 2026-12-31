@@ -10,7 +10,7 @@ WINDOWS = os.name == "nt"
 SERVERS = {"project": "mcp_project/project_server.py",
            "web_search": "mcp_web_search/web_search_server.py",
            "checker": "mcp_checker/checker_server.py",
-           "ingest_audit": "mcp_ingest_audit/audit_server.py",
+           "audit": "mcp_audit/audit_server.py",
            "wiki_ro": "mcp_wiki_ro/wiki_ro_server.py"}
 
 
@@ -67,8 +67,8 @@ def new_base(root, agent, args):
     for name in ("wiki", "raw", "workspace"):
         (root / name).mkdir(parents=True, exist_ok=True)
     for name in ("config decisions approved_copies verdicts verdicts_personal web_search "
-                 "web_search_personal tasks task_archives incoming dialog_memory conversion "
-                 "ingest_audit").split():
+                 "web_search_personal tasks task_archives incoming learn conversion "
+                 "audit").split():
         (root / "workspace" / name).mkdir()
     shutil.copyfile(cfg / "lint.yaml", root / "workspace/config/lint.yaml")
     write_json(root / "workspace/config/team.json", {"lease_minutes": 60})
@@ -114,7 +114,35 @@ def write_json(path, data):
         sys.exit(f"Не удалось сохранить настройки {path}")
 
 
+def migrate_workspace(workspace):
+    moves = []
+    for old, new in (("dialog_memory", "learn"), ("ingest_audit", "audit")):
+        source, target = workspace / old, workspace / new
+        if not os.path.lexists(source):
+            continue
+        if os.path.lexists(target):
+            sys.exit(f"Найдены обе папки: {source} и {target}. Перенос отменён.")
+        if not source.is_dir() or source.is_symlink() or source.is_junction():
+            sys.exit(f"Ожидалась обычная папка: {source}")
+        moves.append((source, target))
+    for source, target in moves:
+        try:
+            source.rename(target)
+        except OSError as exc:
+            sys.exit(f"Не удалось переименовать {source} в {target}: {exc}. "
+                     "Закройте Claude Code и программы, использующие эту папку, и повторите setup.")
+
+
+def permission_name(op):
+    if op in ("mcp__ingest_audit", "mcp__ingest_audit__*", "mcp__ingest_audit__ingest_audit"):
+        return op.replace("ingest_audit", "audit")
+    if op in ("mcp__project__dialog_memory_" + action for action in ("read", "list", "write")):
+        return op.replace("dialog_memory_", "learn_")
+    return op
+
+
 def setup(agent, root, data, machine=None):
+    migrate_workspace(root / "workspace")
     folder = agent / ".claude"
     local = folder / "settings.local.json"
     current = read(local) if local.exists() else {}
@@ -133,8 +161,10 @@ def setup(agent, root, data, machine=None):
                           args=["-B", str(Path(data["AGENT_ROOT"]) / "launch.py"), str(machine or agent / "machine.json"), name])
     state = folder / "extensions.json"
     previous = read(state) if state.exists() else {}
-    for kind in ("ask", "allow"):
-        perms[kind] = [op for op in perms.get(kind, []) if op not in previous.get(kind, [])]
+    for kind in ("ask", "allow", "deny"):
+        if kind != "deny" or kind in perms:
+            perms[kind] = list(dict.fromkeys(permission_name(op) for op in perms.get(kind, [])
+                                             if op not in previous.get(kind, [])))
     managed = [str(root)]
     active = {}
     if "AGENT_EXTENSION_ROOT" in data:
@@ -190,7 +220,21 @@ def setup(agent, root, data, machine=None):
         if Path(entry) not in removed:
             directories.setdefault(Path(entry), entry)
     perms["additionalDirectories"] = list(directories.values())
-    current["enabledMcpjsonServers"] = list(connections)
+    mcp = agent / ".mcp.json"
+    document = read(mcp) if mcp.exists() else {}
+    servers = document.setdefault("mcpServers", {})
+    retired = {"ingest_audit"}
+    for op in previous.get("ask", []) + previous.get("allow", []):
+        if op.startswith("mcp__"):
+            retired.add(op.split("__")[1])
+    for name in retired:
+        servers.pop(name, None)
+    servers.update(connections)
+    enabled = [name for name in current.get("enabledMcpjsonServers", []) if name not in retired]
+    current["enabledMcpjsonServers"] = list(dict.fromkeys([*connections, *enabled]))
+    if "disabledMcpjsonServers" in current:
+        current["disabledMcpjsonServers"] = ["audit" if name == "ingest_audit" else name
+                                              for name in current["disabledMcpjsonServers"]]
     write_json(local, current)
     if not set(active.get("ask", [])).issubset(read(local)["permissions"]["ask"]):
         sys.exit("Не удалось установить подтверждения записи")
@@ -213,7 +257,7 @@ def setup(agent, root, data, machine=None):
     for skill, target in active.get("links", {}).items():
         ensure_junction(folder / "skills" / skill, Path(target))
     write_json(state, active)
-    write_json(agent / ".mcp.json", {"mcpServers": connections})
+    write_json(mcp, document)
     folder = agent / ".agents/skills"
     for name in ("execute", "handoff", "ingest", "lint-report", "plan", "query", "verify"):
         link = folder / name
@@ -256,12 +300,17 @@ def setup(agent, root, data, machine=None):
 def main():
     if len(sys.argv) < 3:
         sys.exit("launch.py PATH_TO_MACHINE_JSON SERVER")
-    data = settings(Path(sys.argv[1]))
+    machine = Path(sys.argv[1]).absolute()
+    data = settings(machine)
+    agent = Path(data["AGENT_ROOT"])
+    old_config = agent / "config/ingest-audit.yaml"
+    update_config = Path(data["AGENT_AUDIT_CONFIG"]) == old_config
+    if update_config:
+        data["AGENT_AUDIT_CONFIG"] = str(agent / "config/audit.yaml")
     for key in ("AGENT_PYTHON", "AGENT_CONFIG", "AGENT_AUDIT_CONFIG"):
         if not Path(data[key]).is_file():
             sys.exit(f"{key}: файл не найден")
     name, *args = sys.argv[2:]
-    agent = Path(data["AGENT_ROOT"])
     root = Path(data["KNOWLEDGE_ROOT"])
     tools = agent / "tools"
     if not (tools / "wikicore").is_dir():
@@ -276,10 +325,13 @@ def main():
         if k not in data:
             env.pop(k, None)
     if name == "setup":
-        return setup(agent, root, data, Path(sys.argv[1]).absolute())
+        setup(agent, root, data, machine)
+        if update_config:
+            write_json(machine, data)
+        return
     if name == "wiki_ro":
         args = ["--persistent"]
-    elif name == "ingest_audit":
+    elif name == "audit":
         args = ["--config", data["AGENT_AUDIT_CONFIG"]]
     entry = {"tests": "run_tests.py", "migrate": "migrate.py", **SERVERS}[name]
     cmd = [data["AGENT_PYTHON"], "-B", str(tools / entry), *args]

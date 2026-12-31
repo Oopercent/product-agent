@@ -12,7 +12,9 @@ HERE = Path(__file__).resolve().parents[1]
 from fastmcp import Client
 from fastmcp.client.transports.stdio import StdioTransport
 
-OUT = Path(os.environ["KNOWLEDGE_ROOT"]) / "workspace/ingest_audit/development-tests/stdio"
+if (Path(os.environ["KNOWLEDGE_ROOT"]) / "workspace/ingest_audit").exists():
+    sys.exit("Повторите setup перед проверкой аудита")
+OUT = Path(os.environ["KNOWLEDGE_ROOT"]) / "workspace/audit/development-tests/stdio"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -23,8 +25,8 @@ async def main():
                                keep_alive=False, log_file=OUT / "server-stderr.txt")
     async with Client(transport) as client:
         tools = await client.list_tools()
-        assert [t.name for t in tools] == ["ingest_audit"]
-        result = await client.call_tool("ingest_audit", {"operation": "discover"})
+        assert [t.name for t in tools] == ["audit"]
+        result = await client.call_tool("audit", {"operation": "discover"})
         value = result.data
         assert value["outcome"] == "completed", value
         summary = {"tools": [t.name for t in tools], "sources": len(value["data"]["sources"]), "api_calls": 0,

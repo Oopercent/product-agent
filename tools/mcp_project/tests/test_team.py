@@ -93,7 +93,10 @@ class Team(unittest.TestCase):
 
     def test_raw(self):
         a = self.doc("First", "initial")
-        for area in ("tasks", "dialog_memory", "verdicts_personal", "web_search_personal"):
+        for area in ("tasks", "learn", "dialog_memory", "audit", "ingest_audit",
+                     "verdicts_personal", "web_search_personal"):
+            (a.parents[1] / "workspace" / area).mkdir(exist_ok=True)
+            self.assertTrue(team.personal(f"workspace/{area}/private"))
             (a.parents[1] / "workspace" / area / "private").touch()
         (a.parents[1] / "AGENTS.md").touch()
         self.call("First")
@@ -262,6 +265,7 @@ class Team(unittest.TestCase):
         for path in private:
             (b / path).parent.mkdir(parents=True, exist_ok=True)
             (b / path).write_bytes(b"private")
+            (a / path).parent.mkdir(parents=True, exist_ok=True)
             (a / path).write_bytes(b"shared")
         clean = (".gitignore", ".gitattributes", "CLAUDE.md")
         for path in (*clean, "AGENTS.md", "custom.txt"):
