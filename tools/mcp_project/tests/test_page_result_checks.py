@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_approval_tasks import RULES
-from wikicore.areas.wiki import approval, wikiops
+from wikicore.areas.wiki import approval, pageread
 from wikicore.formats import pagecheck
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import results, taskcard
 from wikicore.base.errors import run_op
 from wikicore.areas.wiki.project_base import Ctx
 from wikicore.formats.taskmodel import load_card
@@ -36,7 +36,7 @@ class Checks(unittest.TestCase):
         cmp.write_bytes(b"---\nstatus: draft\n---\n# CMP\n[[DEF-0001-example]]\n")
 
     def read(self, **args):
-        return run_op(wikiops.wiki_page_read, self.ctx, self.ref, **args)["data"]
+        return run_op(pageread.wiki_page_read, self.ctx, self.ref, **args)["data"]
 
     def test_windows_search_budget(self):
         row = self.read()["approval_check"]
@@ -50,7 +50,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(chunk["approval_check"], row)
         self.assertEqual(self.read(**args, cursor=chunk["continuation"])["approval_check"], row)
         with patch.object(pagecheck, "file_sha_or_none", wraps=pagecheck.file_sha_or_none) as hashes:
-            result = run_op(wikiops.wiki_page_search, self.ctx, "needle")
+            result = run_op(pageread.wiki_page_search, self.ctx, "needle")
             self.assertEqual(hashes.call_count, 1)
         self.assertEqual(result["data"]["approval_checks"], {self.ref: row})
         self.assertEqual(len(result["data"]["matches"]), 2)
@@ -73,7 +73,7 @@ class Checks(unittest.TestCase):
         opts = {"max_chars": 3}
         for expected in (self.ref, self.ref, "wiki/" + second.name):
             with patch.object(pagecheck, "file_sha_or_none", wraps=pagecheck.file_sha_or_none) as baseline:
-                out = run_op(wikiops.wiki_page_search, self.ctx, "needle", **opts)["data"]
+                out = run_op(pageread.wiki_page_search, self.ctx, "needle", **opts)["data"]
                 baseline.assert_called_once_with(self.ctx.vault.approved_copies / Path(expected).name)
             self.assertEqual(list(out["approval_checks"]), [expected])
             opts["cursor"] = out["continuation"]
@@ -98,12 +98,12 @@ class Checks(unittest.TestCase):
         self.page.write_bytes(b"---\nstatus: superseded\nsuperseded_by: DEF-0003-new\n---\n")
         self.assertEqual(self.read()["superseded_by"], "DEF-0003-new")
         (self.ctx.wiki / "log.md").touch()
-        self.assertEqual(run_op(wikiops.wiki_page_read, self.ctx, "log.md")["data"]
+        self.assertEqual(run_op(pageread.wiki_page_read, self.ctx, "log.md")["data"]
                          ["approval_check"]["state"], "not_applicable")
 
     def test_card_and_primary(self):
         body = "## Уровень\nL1\n## Метод\n## Метод\nM\n## Тип результата\nСинтез\n"
-        res = run_op(taskops.task_create, self.ctx, "Тест", body, next_step="Проверить")
+        res = run_op(taskcard.task_create, self.ctx, "Тест", body, next_step="Проверить")
         warnings = res["warnings"]
         for warning in ("Пустой раздел «Метод»", "Повторяется раздел «Метод»",
                         "Отсутствует раздел «Каркас и формат результата»",
@@ -111,7 +111,7 @@ class Checks(unittest.TestCase):
             self.assertIn(warning, warnings)
         self.assertNotIn("Отсутствует раздел «План проекта»", warnings)
         tid = res["data"]["task_id"]
-        res = run_op(taskops.task_update, self.ctx, tid, res["data"]["card_sha256"],
+        res = run_op(taskcard.task_update, self.ctx, tid, res["data"]["card_sha256"],
                      [{"section": "Оценка сложности", "content": "проект"}])
         self.assertIn("Отсутствует раздел «План проекта»", res["warnings"])
         card_sha = res["data"]["card_sha256"]
@@ -122,7 +122,7 @@ class Checks(unittest.TestCase):
                              (("|x|y|\n" + "я" * 14995).encode(), "15 001"),
                              (b"\x00\x01", "двоичный")]:
             (d / "report").write_bytes(data)
-            res = run_op(taskops.result_update, self.ctx, tid, card_sha, "report",
+            res = run_op(results.result_update, self.ctx, tid, card_sha, "report",
                          ["annex.txt"], [{"kind": "wiki", "ref": self.ref}])
             self.assertEqual(res["outcome"], "completed", res)
             card_sha = res["data"]["card_sha256"]

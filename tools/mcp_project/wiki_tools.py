@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any, Literal
 
 from wikicore.entry import team
-from wikicore.areas.wiki import wikiops
+from wikicore.areas.wiki import ingest, pageread, pagewrite, removal, sources, wikicatalog
 from wikicore.base.errors import run_op
 from wikicore.entry.operations import EXTERNAL, READ, WIKI, WRITE, Queue, Sync
 from wikicore.areas.wiki.project_base import Ctx
@@ -31,7 +31,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def source_remove(path: str, changes: list[dict[str, str]] | None = None,
                       owner_statement: str | None = None,
                       choices: dict[str, dict[str, str]] | None = None) -> dict:
-        return run_op(wikiops.source_remove, ctx, path, changes, owner_statement, choices)
+        return run_op(removal.source_remove, ctx, path, changes, owner_statement, choices)
 
     # источники
     @tool("source_scan", "Обойти raw (или указанные пути внутри raw) по команде владельца и "
@@ -39,7 +39,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "missing, unsupported. Возвращает path, format, size, sha256, category, issues, "
           "complete и summary. Ничего не меняет.", READ)
     def source_scan(paths: list[str] | None = None, recursive: bool = True) -> dict:
-        return run_op(wikiops.source_scan, ctx, paths, recursive)
+        return run_op(sources.source_scan, ctx, paths, recursive)
 
     @tool("convert", "Подготовить PDF/EPUB к ingest: детерминированный конвертер текста, "
           "модельное описание графики (mode auto/all/off) и публикация md-пары рядом с "
@@ -81,7 +81,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "извлечения и ограничения (графики PDF, объекты DOCX).", READ)
     def source_read(path: str, expected_sha256: str, location: str | None = None,
                     cursor: str | None = None) -> dict:
-        return run_op(wikiops.source_read, ctx, path, expected_sha256, location, cursor)
+        return run_op(sources.source_read, ctx, path, expected_sha256, location, cursor)
 
     @tool("source_relink", "Зарегистрировать перенос источника внутри raw без изменения "
           "содержимого: старого пути нет, новый файл совпадает с зарегистрированной версией. "
@@ -90,7 +90,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           replace(WIKI, queue=Queue.RELINK))
     def source_relink(old_path: str, new_path: str, expected_sha256: str,
                       choices: dict[str, dict[str, str]] | None = None) -> dict:
-        return run_op(wikiops.source_relink, ctx, old_path, new_path, expected_sha256, choices)
+        return run_op(sources.source_relink, ctx, old_path, new_path, expected_sha256, choices)
 
     # ingest
     @tool("ingest_begin", "Начать ingest конкретного комплекта источников из raw или "
@@ -110,7 +110,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
                      source_links: list[dict[str, str]] | None = None,
                      source_links_owner_statement: str | None = None,
                      choices: dict[str, dict[str, str]] | None = None) -> dict:
-        return run_op(wikiops.ingest_begin, ctx, sources, task_id, primary_path, continues,
+        return run_op(ingest.ingest_begin, ctx, sources, task_id, primary_path, continues,
                       source_links, source_links_owner_statement, choices)
 
     @tool("ingest_cancel", "По явному подтверждению владельца прекратить незавершённый ingest. "
@@ -121,12 +121,12 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "отмена не разрешает. Уже отправленный запрос у провайдера не отменяется.",
           replace(WIKI, queue=Queue.CANCEL))
     def ingest_cancel(ingest_id: str, owner_statement: str) -> dict:
-        return run_op(wikiops.ingest_cancel, ctx, ingest_id, owner_statement)
+        return run_op(ingest.ingest_cancel, ctx, ingest_id, owner_statement)
 
     @tool("ingest_status", "Состояние ingest: версии источников и их актуальность, записанные "
           "страницы, незавершённые записи, этапы, lint и попытки, оставшиеся шаги.", READ)
     def ingest_status(ingest_id: str) -> dict:
-        return run_op(wikiops.ingest_status, ctx, ingest_id)
+        return run_op(ingest.ingest_status, ctx, ingest_id)
 
     @tool("ingest_finish", "Завершить ingest. Разрешение этого вызова охватывает служебные "
           "обновления и автоматический lint: сверку входов и страниц, сверку незавершённых "
@@ -142,14 +142,14 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "class после заголовка.",
           replace(WIKI, queue=Queue.FINISH))
     def ingest_finish(ingest_id: str) -> dict:
-        return run_op(wikiops.ingest_finish, ctx, ingest_id)
+        return run_op(ingest.ingest_finish, ctx, ingest_id)
 
     # чтение wiki
     @tool("wiki_page_list", "Список страниц wiki с заголовком, статусом, синонимами, sha256; "
           "фильтры kind (DEF, CON, ENT, SUM, CMP, SYN, overview) и status.", READ)
     def wiki_page_list(kind: str | None = None, status: str | None = None,
                        cursor: str | None = None) -> dict:
-        return run_op(wikiops.wiki_page_list, ctx, kind, status, cursor)
+        return run_op(pageread.wiki_page_list, ctx, kind, status, cursor)
 
     @tool("wiki_page_read", "Возвращает status, superseded_by, open_comparisons и "
           "approval_check полной версии. Для approved success=true при совпадении "
@@ -161,7 +161,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "span — его границы. Передай continuation в cursor с прежними параметрами.", READ)
     def wiki_page_read(page: str, range: dict[str, int] | None = None,
                        max_chars: int | None = None, cursor: str | None = None) -> dict:
-        return run_op(wikiops.wiki_page_read, ctx, page, range, max_chars, cursor)
+        return run_op(pageread.wiki_page_read, ctx, page, range, max_chars, cursor)
 
     @tool("wiki_page_search", "Каждое совпадение содержит status, superseded_by и "
           "open_comparisons. В approval_checks — сверки для выданных approved по "
@@ -172,7 +172,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "от начала совпадения. Следующие совпадения — по continuation в cursor.", READ)
     def wiki_page_search(literal: str, scope: list[str] | None = None,
                          cursor: str | None = None, max_chars: int | None = None) -> dict:
-        return run_op(wikiops.wiki_page_search, ctx, literal, scope, cursor, max_chars)
+        return run_op(pageread.wiki_page_search, ctx, literal, scope, cursor, max_chars)
 
     @tool("wiki_graph_read", "Граф wiki по текущим файлам: страницы, рёбра links, cites, "
           "superseded_by; detail=sections — заголовки, detail=model — элементы и "
@@ -181,7 +181,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def wiki_graph_read(query: str | None = None, page: str | None = None,
                         detail: Literal["pages", "sections", "model"] = "pages", hops: int = 1,
                         max_heading_level: int | None = None, cursor: str | None = None) -> dict:
-        return run_op(wikiops.wiki_graph_read, ctx, query, page, detail, hops,
+        return run_op(pageread.wiki_graph_read, ctx, query, page, detail, hops,
                       max_heading_level, cursor)
 
     # запись wiki
@@ -190,7 +190,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "записью не ставится. Квитанция: путь, sha256, число строк.",
           replace(WIKI, queue=Queue.PAGE))
     def wiki_page_create(ingest_id: str, kind: str, slug: str, content: str) -> dict:
-        return run_op(wikiops.wiki_page_create, ctx, ingest_id, kind, slug, content)
+        return run_op(pagewrite.wiki_page_create, ctx, ingest_id, kind, slug, content)
 
     @tool("wiki_page_replace", "Заменить текст неутверждённой страницы целиком при совпадении "
           "expected_sha256. context — ровно одно из {ingest_id} или {review_correction: "
@@ -201,7 +201,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "и запускает только скриптовый lint (без модели).", replace(WIKI, queue=Queue.PAGE))
     def wiki_page_replace(page: str, expected_sha256: str, content: str,
                           context: dict[str, Any]) -> dict:
-        return run_op(wikiops.wiki_page_replace, ctx, page, expected_sha256, content, context)
+        return run_op(pagewrite.wiki_page_replace, ctx, page, expected_sha256, content, context)
 
     @tool("wiki_page_patch", "Пакет замен диапазонов строк одной неутверждённой страницы при "
           "совпадении expected_sha256. replacements — [{start_line, end_line, new_text}], "
@@ -209,7 +209,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "context — как в wiki_page_replace.", replace(WIKI, queue=Queue.PAGE))
     def wiki_page_patch(page: str, expected_sha256: str, replacements: list[dict[str, Any]],
                         context: dict[str, Any]) -> dict:
-        return run_op(wikiops.wiki_page_patch, ctx, page, expected_sha256, replacements, context)
+        return run_op(pagewrite.wiki_page_patch, ctx, page, expected_sha256, replacements, context)
 
     @tool("wiki_page_correct_batch", "review_correction одной ошибки на одной или нескольких "
           "неутверждённых страницах (до 100). Владелец подтверждает в клиенте страницы, "
@@ -221,10 +221,10 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "один скриптовый lint (без модели). Sources не меняются; только исправление, "
           "не новое знание.", WIKI)
     def wiki_page_correct_batch(basis: str, changes: list[dict[str, Any]]) -> dict:
-        return run_op(wikiops.wiki_page_correct_batch, ctx, basis, changes)
+        return run_op(pagewrite.wiki_page_correct_batch, ctx, basis, changes)
 
     @tool("wiki_catalog_rebuild", "Пересобрать graph.json, index.md и виды "
           "wiki/c4 по текущим страницам; "
           "все виды C4 используют !pragma layout elk. Запись в log только при изменении.", WIKI)
     def wiki_catalog_rebuild() -> dict:
-        return run_op(wikiops.wiki_catalog_rebuild, ctx)
+        return run_op(wikicatalog.wiki_catalog_rebuild, ctx)

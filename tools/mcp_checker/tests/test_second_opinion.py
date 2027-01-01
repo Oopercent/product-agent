@@ -13,7 +13,7 @@ from wikicore.areas.checks import materials
 from wikicore.areas.checks import checkops as K
 from wikicore.formats.journal import personal_path
 from wikicore.areas.checks import secondopinion as S
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import taskstate
 from wikicore.base.errors import run_op
 from wikicore.formats.journal import parse_journal
 from wikicore.formats.taskmodel import Card, SEC_RESULT, content_sha256
@@ -348,7 +348,7 @@ class SecondOpinionTests(unittest.TestCase):
         run_op(K.review_mark, self.ctx, rid, "O1", "ложно", "Ложно")
         pc = T.Ctx(self.root, T.RULES)
         before = self.card.read_bytes()
-        tr = run_op(taskops.task_read, pc, self.tid)
+        tr = run_op(taskstate.task_read, pc, self.tid)
         self.assertEqual(tr["outcome"], "completed", tr)
         self.assertEqual(self.card.read_bytes(), before)
         self.assertEqual(tr["data"]["card_sha256"], Card(before.decode("utf-8")).sha256)

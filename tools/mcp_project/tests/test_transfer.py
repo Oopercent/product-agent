@@ -15,7 +15,7 @@ from wikicore.areas.wiki.wikilog import write_sources
 from wikicore.areas.wiki.lintcheck import run_lint
 from wikicore.base.paths import filename_key
 from wikicore.areas.wiki.project_base import Ctx
-from wikicore.areas.wiki.wikiops import source_scan
+from wikicore.areas.wiki.sources import source_scan
 
 
 def git(root, *args):

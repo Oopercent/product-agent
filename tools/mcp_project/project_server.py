@@ -48,7 +48,7 @@ def build_server(ctx: Ctx):
 
     try:
         from wikicore.areas.wiki import approval  # noqa: F401
-        from wikicore.areas.tasks import taskops  # noqa: F401
+        from wikicore.areas.tasks import taskcard  # noqa: F401
     except ImportError:
         logging.getLogger(__name__).exception(
             "Не удалось загрузить обязательные модули approval/taskops; запуск сервера отменён")

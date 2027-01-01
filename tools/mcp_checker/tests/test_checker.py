@@ -73,7 +73,7 @@ import httpx  # noqa: E402
 
 from mcp_checker import checker_server as CS  # noqa: E402
 from wikicore.areas.checks import checkops as K
-from wikicore.areas.wiki import wikiops as W  # noqa: E402
+from wikicore.areas.wiki import ingest, pageread, pagewrite  # noqa: E402
 from wikicore.base.config import ModelService, Provider  # noqa: E402
 from wikicore.base.errors import run_op  # noqa: E402
 from wikicore.base.fsutil import sha256_file  # noqa: E402
@@ -243,10 +243,10 @@ def make_vault(root: Path):
 
 def do_ingest(pctx, root, exc):
     sha = sha256_file(root / "raw/a/spec.md")
-    r = run_op(W.ingest_begin, pctx, [{"path": "raw/a/spec.md", "expected_sha256": sha}])
+    r = run_op(ingest.ingest_begin, pctx, [{"path": "raw/a/spec.md", "expected_sha256": sha}])
     iid = r["data"]["ingest_id"]
-    r1 = run_op(W.wiki_page_create, pctx, iid, "SUM", "spec", SUM)
-    r2 = run_op(W.wiki_page_create, pctx, iid, "DEF", "klient", DEF.format(exc=exc))
+    r1 = run_op(pagewrite.wiki_page_create, pctx, iid, "SUM", "spec", SUM)
+    r2 = run_op(pagewrite.wiki_page_create, pctx, iid, "DEF", "klient", DEF.format(exc=exc))
     return iid, r, r1, r2
 
 
@@ -263,7 +263,7 @@ def run(tmp: Path):
     iid, r0, r1, r2 = do_ingest(pctx, root, "Определение клиента: 42.")
     check("v1 setup", r0["outcome"] == r1["outcome"] == r2["outcome"] == "completed",
           json.dumps([r0, r1, r2], ensure_ascii=False))
-    r = run_op(W.ingest_finish, pctx, iid)
+    r = run_op(ingest.ingest_finish, pctx, iid)
     check("v1 finish completed", r["outcome"] == "completed", json.dumps(r, ensure_ascii=False))
     js = parse_journal(cctx.journal_path)
     vs = [x for x in js.records if x["type"] == "verdict"]
@@ -310,7 +310,7 @@ def run(tmp: Path):
     pctx = Ctx(root, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(cctx)))
     iid, *_ = do_ingest(pctx, root, "Определение клиента: 42.")
     n_calls = len(fake.calls)
-    r = run_op(W.ingest_finish, pctx, iid)
+    r = run_op(ingest.ingest_finish, pctx, iid)
     check("v2 finish script-only", r["outcome"] == "completed", json.dumps(r, ensure_ascii=False))
     check("v2 no model call", len(fake.calls) == n_calls)
     js = parse_journal(cctx.journal_path)
@@ -380,7 +380,7 @@ def run(tmp: Path):
     check("extend needs statement", code(r) == "confirmation_required")
     r = run_op(K.review_extend, cctx, "ingest", iid, "Владелец: разрешаю ещё один запуск")
     check("extend ok", r["outcome"] == "completed" and r["data"]["attempts"]["allowed"] == 3, str(r))
-    r = run_op(W.ingest_finish, pctx, iid)
+    r = run_op(ingest.ingest_finish, pctx, iid)
     check("v3 legacy unknown does not block script lint",
           r["outcome"] == "completed" and len(fake.calls) == n, json.dumps(r, ensure_ascii=False))
     rs = run_op(K.review_status, cctx, rid)
@@ -398,17 +398,17 @@ def run(tmp: Path):
                       limits={"lint_script_runs_per_ingest": 1})
     p4 = Ctx(root4, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(c4)))
     iid4, *_ = do_ingest(p4, root4, "Определение клиента: 99.")  # выдержки нет в источнике
-    r = run_op(W.ingest_finish, p4, iid4)
+    r = run_op(ingest.ingest_finish, p4, iid4)
     check("v4 failed lint not closed", r["outcome"] != "completed", json.dumps(r, ensure_ascii=False))
     js = parse_journal(c4.journal_path)
     v = [x for x in js.records if x["type"] == "verdict"]
     check("v4 failed without model", v and v[-1]["verdict"] == "failed" and not any(
         x.get("event") == "model_send" for x in js.records), json.dumps(js.records, ensure_ascii=False)[:1500])
-    cur = run_op(W.wiki_page_read, p4, "DEF-0002-klient")
+    cur = run_op(pageread.wiki_page_read, p4, "DEF-0002-klient")
     t = (root4 / "wiki/DEF-0002-klient.md").read_text(encoding="utf-8").replace("99", "42")
-    run_op(W.wiki_page_replace, p4, "DEF-0002-klient", cur["data"]["sha256"], t,
+    run_op(pagewrite.wiki_page_replace, p4, "DEF-0002-klient", cur["data"]["sha256"], t,
            {"ingest_id": iid4})
-    r = run_op(W.ingest_finish, p4, iid4)
+    r = run_op(ingest.ingest_finish, p4, iid4)
     check("v4 limit exceeded", code(r) == "limit_exceeded", json.dumps(r, ensure_ascii=False))
 
     r = run_op(K.review_read, cctx, "RV-bad")
@@ -529,7 +529,7 @@ def budget_link_checks(root):
     check("no paid calls configured", cc.model is None)
     with patch("wikicore.areas.wiki.project_base.load_rules", return_value=cc.rules):
         pc = Ctx(root, RULES, checker_limits=cc.limits)
-    status = run_op(W.ingest_status, pc, new)
+    status = run_op(ingest.ingest_status, pc, new)
     check("project status exposes budget link", status["data"]["budget_links"] and
           status["data"]["attempts"]["used"] == 5, str(status))
     check("project status retains both unknowns", len(status["data"]["unknown_model_outcomes"]) == 2)
@@ -648,37 +648,37 @@ def cancellation_checker_checks(root):
     pctx = Ctx(root, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(cctx)),
                checker_limits=cctx.limits)
     iid, *_ = do_ingest(pctx, root, "Определение клиента: 99.")
-    r = run_op(W.ingest_finish, pctx, iid)
+    r = run_op(ingest.ingest_finish, pctx, iid)
     check("cancel test first failed", code(r) == "operation_incomplete", str(r))
-    run_op(W.ingest_cancel, pctx, iid, "Отменяю после ошибки")
+    run_op(ingest.ingest_cancel, pctx, iid, "Отменяю после ошибки")
     src = {"path": "raw/a/spec.md", "expected_sha256": sha256_file(root / "raw/a/spec.md")}
-    r = run_op(W.ingest_begin, pctx, [src], continues=iid)
+    r = run_op(ingest.ingest_begin, pctx, [src], continues=iid)
     same = r["data"]["ingest_id"]
     info = ingest_attempts_info(parse_journal(cctx.journal_path), pctx.log_state(), same, 1)
     check("same source keeps limit", info["used"] == 1 and info["available"] == 0, str(info))
-    r = run_op(W.ingest_finish, pctx, same)
+    r = run_op(ingest.ingest_finish, pctx, same)
     check("same source cannot bypass exhausted limit", code(r) == "limit_exceeded", str(r))
-    run_op(W.ingest_cancel, pctx, same, "Отменяю")
+    run_op(ingest.ingest_cancel, pctx, same, "Отменяю")
     moved_path = root / "raw/a/moved.md"
     (root / "raw/a/spec.md").rename(moved_path)
-    moved = run_op(W.ingest_begin, pctx, [{"path": "raw/a/moved.md", "expected_sha256":
+    moved = run_op(ingest.ingest_begin, pctx, [{"path": "raw/a/moved.md", "expected_sha256":
                    sha256_file(moved_path)}], continues=same)
     moved_id = moved["data"]["ingest_id"]
     check("moved SHA keeps spent attempts", ingest_attempts_info(parse_journal(cctx.journal_path),
           pctx.log_state(), moved_id, 1)["available"] == 0)
-    run_op(W.ingest_cancel, pctx, moved_id, "Отменяю")
+    run_op(ingest.ingest_cancel, pctx, moved_id, "Отменяю")
     moved_path.rename(root / "raw/a/spec.md")
     same = moved_id
     (root / "raw/a/spec.md").write_text("# Спец\n\nОпределение клиента: 99.\n", encoding="utf-8")
     src["expected_sha256"] = sha256_file(root / "raw/a/spec.md")
-    r = run_op(W.ingest_begin, pctx, [src], continues=same)
+    r = run_op(ingest.ingest_begin, pctx, [src], continues=same)
     newer = r["data"]["ingest_id"]
     check("new version separate limit", r["data"]["attempts"]["used"] == 0 and
           r["data"]["attempts"]["available"] == 1 and
           r["data"]["attempts"]["base_limit"] == 1, str(r))
     pages = ingest_page_set(pctx.wiki, ingest_states(pctx.log_state())[newer])[1]
     n = len(fake.calls)
-    r = run_op(W.ingest_finish, pctx, newer)
+    r = run_op(ingest.ingest_finish, pctx, newer)
     check("new source checked not reused", r["outcome"] == "completed" and len(fake.calls) == n
           and not r["data"]["lint"]["reused"], str(r))
     st = parse_journal(cctx.journal_path)
@@ -689,10 +689,10 @@ def cancellation_checker_checks(root):
     r = run_op(K.ingest_lint_run, cctx, newer, pages)
     check("changed source rejects old verdict same pages", code(r) == "version_conflict" and
           len(fake.calls) == n, str(r))
-    status = run_op(W.ingest_status, pctx, newer)
+    status = run_op(ingest.ingest_status, pctx, newer)
     check("status stale source verdict", not status["data"]["lint"]["applies_to_current_sources"])
     src["expected_sha256"] = sha256_file(root / "raw/a/spec.md")
-    r = run_op(W.ingest_begin, pctx, [src])
+    r = run_op(ingest.ingest_begin, pctx, [src])
     check("finished successor does not leave cancelled block", r["outcome"] == "completed", str(r))
 
     # Прежний неизвестный модельный исход ingest остаётся учтённым, не блокирует отмену
@@ -710,17 +710,17 @@ def cancellation_checker_checks(root):
          "review_id": rid, "versions": {"pages_sha256": "1" * 64}, "result": "passed"},
         {"type": "attempt", "event": "model_send", "scope": "ingest", "target_id": old,
          "review_id": rid, "versions": {"pages_sha256": "1" * 64}}])
-    r = run_op(W.ingest_cancel, pc, old, "Прекратить, unknown оставить")
+    r = run_op(ingest.ingest_cancel, pc, old, "Прекратить, unknown оставить")
     check("cancel legacy unknown listed", r["data"]["unknown_model_outcomes"][0]["review_id"] == rid,
           str(r))
     check("unknown allows cancel", r["data"]["cancelled"] and
           model_sent(parse_journal(cc.journal_path), "ingest", old) == 1)
     (unknown_root / "raw/a/spec.md").write_text("# Спец\n\nОпределение клиента: 42.\nНовая версия\n", encoding="utf-8")
     source = {"path": "raw/a/spec.md", "expected_sha256": sha256_file(unknown_root / "raw/a/spec.md")}
-    r = run_op(W.ingest_begin, pc, [source], continues=old)
+    r = run_op(ingest.ingest_begin, pc, [source], continues=old)
     child = r["data"]["ingest_id"]
     n = len(fake2.calls)
-    r = run_op(W.ingest_finish, pc, child)
+    r = run_op(ingest.ingest_finish, pc, child)
     check("legacy unknown does not block script lint", r["outcome"] == "completed"
           and len(fake2.calls) == n, str(r))
     check("unknown status retained", run_op(K.review_status, cc, rid)["data"]["status"] == "unknown"
@@ -733,12 +733,12 @@ def cancellation_checker_checks(root):
     cc = K.CheckerCtx(racing, RULES, model=model_service(), post=FakeModel())
     inner = bridge(cc)
     def cancelling_post(url, json=None, headers=None, timeout=None):
-        holder["cancel"] = run_op(W.ingest_cancel, holder["pc"], holder["iid"], "Отмена в ожидании")
+        holder["cancel"] = run_op(ingest.ingest_cancel, holder["pc"], holder["iid"], "Отмена в ожидании")
         return inner(url, json=json, headers=headers, timeout=timeout)
     pc = Ctx(racing, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=cancelling_post))
     iid, *_ = do_ingest(pc, racing, "Определение клиента: 42.")
     holder.update(pc=pc, iid=iid)
-    r = run_op(W.ingest_finish, pc, iid)
+    r = run_op(ingest.ingest_finish, pc, iid)
     js = parse_journal(cc.journal_path)
     check("cancel during lint blocks late finalization", holder["cancel"]["data"]["cancelled"] and
           r["outcome"] != "completed" and not pc.sources_path.exists() and
@@ -757,31 +757,31 @@ def cancellation_checker_checks(root):
     pc = Ctx(mixed, RULES, checker=CheckerClient("http://127.0.0.1:1", 10, post=bridge(cc)))
     sources = [{"path": p, "expected_sha256": sha256_file(mixed / p)}
                for p in ("raw/a/spec.md", "raw/a/other.md")]
-    iid = run_op(W.ingest_begin, pc, sources)["data"]["ingest_id"]
-    run_op(W.wiki_page_create, pc, iid, "SUM", "spec", SUM)
-    run_op(W.wiki_page_create, pc, iid, "DEF", "klient", DEF.format(exc="неверная цитата 99"))
-    run_op(W.ingest_finish, pc, iid)
-    run_op(W.ingest_cancel, pc, iid, "Отмена")
-    r = run_op(W.ingest_begin, pc, sources, continues=iid, source_links=[
+    iid = run_op(ingest.ingest_begin, pc, sources)["data"]["ingest_id"]
+    run_op(pagewrite.wiki_page_create, pc, iid, "SUM", "spec", SUM)
+    run_op(pagewrite.wiki_page_create, pc, iid, "DEF", "klient", DEF.format(exc="неверная цитата 99"))
+    run_op(ingest.ingest_finish, pc, iid)
+    run_op(ingest.ingest_cancel, pc, iid, "Отмена")
+    r = run_op(ingest.ingest_begin, pc, sources, continues=iid, source_links=[
         {"previous_path": "raw/a/spec.md", "path": "raw/a/other.md"},
         {"previous_path": "raw/a/other.md", "path": "raw/a/spec.md"}])
     check("explicit remap cannot reset identity", code(r) == "invalid_argument", str(r))
     (mixed / "raw/a/spec.md").write_text("Новая версия первого источника\n", encoding="utf-8")
     sources[0]["expected_sha256"] = sha256_file(mixed / sources[0]["path"])
-    child = run_op(W.ingest_begin, pc, sources, continues=iid)["data"]["ingest_id"]
+    child = run_op(ingest.ingest_begin, pc, sources, continues=iid)["data"]["ingest_id"]
     info = ingest_attempts_info(parse_journal(cc.journal_path), pc.log_state(), child, 1)
     check("mixed source limiting budget", sorted(x["used"] for x in info["sources"]) == [0, 1]
           and info["available"] == 0, str(info))
-    r = run_op(W.ingest_finish, pc, child)
+    r = run_op(ingest.ingest_finish, pc, child)
     check("mixed exhausted source blocks", code(r) == "limit_exceeded", str(r))
     run_op(K.review_extend, cc, "ingest", child, "Дополнительный запуск")
     info = ingest_attempts_info(parse_journal(cc.journal_path), pc.log_state(), child, 1)
     check("mixed extension preserves history", info["available"] == 1 and info["used"] == 1)
     # Возврат к прежнему SHA восстанавливает прежний расход, не создаёт свежий лимит.
-    run_op(W.ingest_cancel, pc, child, "Отмена")
+    run_op(ingest.ingest_cancel, pc, child, "Отмена")
     (mixed / "raw/a/spec.md").write_text("# Спец\n\nОпределение клиента: 42.\n", encoding="utf-8")
     sources[0]["expected_sha256"] = sha256_file(mixed / sources[0]["path"])
-    grandchild = run_op(W.ingest_begin, pc, sources, continues=child)["data"]["ingest_id"]
+    grandchild = run_op(ingest.ingest_begin, pc, sources, continues=child)["data"]["ingest_id"]
     info = ingest_attempts_info(parse_journal(cc.journal_path), pc.log_state(), grandchild, 1)
     check("old SHA restores spent count", all(x["used"] == 1 for x in info["sources"]), str(info))
 

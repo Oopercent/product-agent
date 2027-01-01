@@ -21,7 +21,7 @@ from wikicore.areas.audit.common import Settings, Store
 from wikicore.areas.checks.checkerlink import LocalChecker
 from wikicore.areas.checks.checkops import CheckerCtx
 from wikicore.areas.conversion import conversion, convertops, graphicsrequest
-from wikicore.areas.wiki import wikiops
+from wikicore.areas.wiki import ingest
 from wikicore.areas.wiki.project_base import Ctx
 from wikicore.base.config import ModelService, Provider
 from wikicore.base.errors import run_op
@@ -57,12 +57,12 @@ class Resume(unittest.TestCase):
         ctx = Ctx(self.root, self.rules, checker=LocalChecker(CheckerCtx(self.root, self.rules)))
         log = ctx.log_path.read_bytes()
         source = {"path": SOURCE, "expected_sha256": sha256_file(self.root / SOURCE)}
-        resumed = run_op(wikiops.ingest_begin, ctx, [source])
+        resumed = run_op(ingest.ingest_begin, ctx, [source])
         self.assertEqual(resumed["outcome"], "completed", resumed)
         self.assertTrue(resumed["data"]["resumed"])
         self.assertEqual(resumed["data"]["pages"][0]["page"], "wiki/SUM-0001-note.md")
         self.assertEqual(ctx.log_path.read_bytes(), log)
-        done = run_op(wikiops.ingest_finish, ctx, resumed["data"]["ingest_id"])
+        done = run_op(ingest.ingest_finish, ctx, resumed["data"]["ingest_id"])
         self.assertEqual(done["outcome"], "completed", done)
         self.assertTrue(done["data"]["finished"])
         self.assertTrue(ctx.log_state().ok)

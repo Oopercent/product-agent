@@ -8,7 +8,10 @@ import unittest
 from unittest.mock import patch
 
 from wikicore.formats import diagrams
-from wikicore.areas.wiki import approval, c4publish, plantuml, wikiops
+from wikicore.areas.wiki import (
+    approval, c4publish, plantuml, ingest, pageread, pagewrite, sources as source_ops,
+    wikicatalog,
+)
 from wikicore.formats import c4model, catalog
 from wikicore.areas.checks import checkops
 from wikicore.areas.checks.checkerlink import LocalChecker
@@ -107,9 +110,9 @@ class Acceptance(unittest.TestCase):
         self.assertIn("нет элементов", asis[2])
         self.assertEqual((len(built.graph["model"]["nodes"]), len(built.graph["model"]["edges"])), (6, 5))
         self.assertEqual(len(built.views), 8)
-        self.ok(wikiops.wiki_catalog_rebuild)
+        self.ok(wikicatalog.wiki_catalog_rebuild)
         self.assertIn("## Модель систем", (self.wiki / "index.md").read_text("utf-8"))
-        self.assertEqual(len(self.ok(wikiops.wiki_graph_read, "Склад растений", None, "model", 1)["nodes"]), 3)
+        self.assertEqual(len(self.ok(pageread.wiki_graph_read, "Склад растений", None, "model", 1)["nodes"]), 3)
 
     def test_hierarchy_and_flows(self):
         a, b, c = "ENT-0002-a", "ENT-0003-b", "ENT-0004-c"
@@ -166,43 +169,43 @@ class Acceptance(unittest.TestCase):
 
         with patch.dict(self.ctx.rules.raw["plantuml"], java="", jar="", dot=""):
             sources = [{"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}]
-            iid = self.ok(wikiops.ingest_begin, sources)["ingest_id"]
+            iid = self.ok(ingest.ingest_begin, sources)["ingest_id"]
             for text in (element("Сайт"), document("Сайт", "~~~plantuml\n@startuml\n@enduml\n~~~\n")):
                 before = files()
-                result = run_op(wikiops.wiki_page_create, self.ctx, iid, "ENT", "shop", text)
+                result = run_op(pagewrite.wiki_page_create, self.ctx, iid, "ENT", "shop", text)
                 self.assertEqual(result["error"]["code"], "dependency_unavailable")
                 for key in ("AGENT_JAVA", "AGENT_PLANTUML_JAR", "AGENT_GRAPHVIZ_DOT", "текстом"):
                     self.assertIn(key, result["error"]["message"])
                 self.assertEqual(before, files())
             self.put("ENT-0002-shop", element("Сайт"))
             before = files()
-            for fn, args in [(wikiops.ingest_begin, (sources,)), (wikiops.wiki_catalog_rebuild, ())]:
+            for fn, args in [(ingest.ingest_begin, (sources,)), (wikicatalog.wiki_catalog_rebuild, ())]:
                 self.assertEqual(run_op(fn, self.ctx, *args)["error"]["code"], "dependency_unavailable")
                 self.assertEqual(before, files())
-            self.ok(wikiops.wiki_page_read, "ENT-0002-shop")
-            self.ok(wikiops.wiki_page_search, "Сайт")
+            self.ok(pageread.wiki_page_read, "ENT-0002-shop")
+            self.ok(pageread.wiki_page_search, "Сайт")
 
     def test_plain_pages_no_java(self):
         self.put("ENT-0002-ent", document("Сущность"))
         with patch("subprocess.run", side_effect=AssertionError("unexpected Java")):
-            self.ok(wikiops.wiki_catalog_rebuild)
-            self.assertTrue(self.ok(wikiops.wiki_graph_read)["stored_graph_current"])
-            self.ok(wikiops.wiki_page_search, "Сущность")
-            self.assertEqual(self.ok(wikiops.wiki_graph_read, None, None, "model")["nodes"], [])
+            self.ok(wikicatalog.wiki_catalog_rebuild)
+            self.assertTrue(self.ok(pageread.wiki_graph_read)["stored_graph_current"])
+            self.ok(pageread.wiki_page_search, "Сущность")
+            self.assertEqual(self.ok(pageread.wiki_graph_read, None, None, "model")["nodes"], [])
             self.assertNotIn("## Модель систем", self.build().index_bytes.decode())
             self.assertFalse(run_lint(self.root, self.ctx.rules).failed)
-            iid = self.ok(wikiops.ingest_begin, [{"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}])["ingest_id"]
-            self.ok(wikiops.wiki_page_replace, SUM, sha256_file(self.wiki / (SUM + ".md")),
+            iid = self.ok(ingest.ingest_begin, [{"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}])["ingest_id"]
+            self.ok(pagewrite.wiki_page_replace, SUM, sha256_file(self.wiki / (SUM + ".md")),
                     document("Источник", "пример"), {"ingest_id": iid})
-            self.assertTrue(self.ok(wikiops.ingest_finish, iid)["finished"])
+            self.assertTrue(self.ok(ingest.ingest_finish, iid)["finished"])
 
     def test_publish_recovery_concurrent_and_pruning(self):
         self.put("ENT-0002-a", element("A"))
         self.put("ENT-0003-c", element("C", kind="контейнер", parent="ENT-0002-a"))
-        self.ok(wikiops.wiki_catalog_rebuild)
+        self.ok(wikicatalog.wiki_catalog_rebuild)
         before = {p: p.read_bytes() for p in (self.wiki / "c4").iterdir()}
         before.update({p: p.read_bytes() for p in [self.wiki / "graph.json", self.wiki / "index.md", self.wiki / "log.md"]})
-        self.assertFalse(self.ok(wikiops.wiki_catalog_rebuild)["changed"])
+        self.assertFalse(self.ok(wikicatalog.wiki_catalog_rebuild)["changed"])
         self.assertTrue(all(p.read_bytes() == v for p, v in before.items()))
         self.put("ENT-0002-a", element("Б"))
         replace = c4publish.atomic_replace
@@ -214,7 +217,7 @@ class Acceptance(unittest.TestCase):
                 raise OSError("test interrupted publication")
             return replace(path, data)
         with patch.object(c4publish, "atomic_replace", fail_once):
-            error = run_op(wikiops.wiki_catalog_rebuild, self.ctx)["error"]
+            error = run_op(wikicatalog.wiki_catalog_rebuild, self.ctx)["error"]
         self.assertEqual(error["code"], "operation_incomplete")
         self.assertTrue(all(p.read_bytes() == v for p, v in before.items()))
         self.put("ENT-0003-c", document("C"))
@@ -225,64 +228,64 @@ class Acceptance(unittest.TestCase):
                 raise Shutdown()
             return replace(path, data)
         with patch.object(c4publish, "atomic_replace", stop_before_index), self.assertRaises(Shutdown):
-            run_op(wikiops.wiki_catalog_rebuild, self.ctx)
+            run_op(wikicatalog.wiki_catalog_rebuild, self.ctx)
         self.assertTrue(c4publish.journal(self.wiki).is_file())
         extra = self.wiki / "c4/user.puml"
         extra.write_bytes(b"untouched")
         with ThreadPoolExecutor(2) as pool:
-            changes = list(pool.map(lambda _: self.ok(wikiops.wiki_catalog_rebuild)["changed"], range(2)))
+            changes = list(pool.map(lambda _: self.ok(wikicatalog.wiki_catalog_rebuild)["changed"], range(2)))
         self.assertEqual(sum(bool(c) for c in changes), 1)
         self.assertFalse((self.wiki / "c4/cnt-e_0002.puml").exists())
         self.assertFalse(c4publish.journal(self.wiki).exists())
         self.assertEqual(extra.read_bytes(), b"untouched")
-        self.assertTrue(self.ok(wikiops.wiki_graph_read)["stored_graph_current"])
+        self.assertTrue(self.ok(pageread.wiki_graph_read)["stored_graph_current"])
 
     def test_ingest_baseline_dependencies_and_entry_points(self):
         source = self.root / RAW
         sha = sha256_file(source)
-        iid = self.ok(wikiops.ingest_begin, [{"path": RAW, "expected_sha256": sha}])["ingest_id"]
+        iid = self.ok(ingest.ingest_begin, [{"path": RAW, "expected_sha256": sha}])["ingest_id"]
         # Register an existing summary with this ingest through its normal write path.
         summary = self.wiki / (SUM + ".md")
-        self.ok(wikiops.wiki_page_replace, SUM, sha256_file(summary), document("Источник", "пример\n"),
+        self.ok(pagewrite.wiki_page_replace, SUM, sha256_file(summary), document("Источник", "пример\n"),
                 {"ingest_id": iid})
-        a = self.ok(wikiops.wiki_page_create, iid, "ENT", "first", element("A"))
+        a = self.ok(pagewrite.wiki_page_create, iid, "ENT", "first", element("A"))
         name = Path(a["page"]).stem
-        self.ok(wikiops.wiki_catalog_rebuild)
+        self.ok(wikicatalog.wiki_catalog_rebuild)
         old = {p: p.read_bytes() for p in (self.wiki / "c4").iterdir()}
         old.update({p: p.read_bytes() for p in (self.wiki / "graph.json", self.wiki / "index.md")})
-        self.ok(wikiops.wiki_page_replace, name, a["sha256"], element("B"), {"ingest_id": iid})
+        self.ok(pagewrite.wiki_page_replace, name, a["sha256"], element("B"), {"ingest_id": iid})
         absent = str(self.root / "absent.jar")
         for rules, config in [(self.ctx.rules, {"jar": absent}), (self.ctx.rules, {"timeout_seconds": 0.001}),
                               (self.checker.rules, {"jar": absent})]:
             with patch.dict(rules.raw["plantuml"], config):
-                result = run_op(wikiops.ingest_finish, self.ctx, iid)
+                result = run_op(ingest.ingest_finish, self.ctx, iid)
             self.assertEqual(result["error"]["code"], "dependency_unavailable", result)
             self.assertTrue(all(path.read_bytes() == data for path, data in old.items()))
             self.assertFalse(self.ctx.sources_path.exists())
-            self.assertFalse(self.ok(wikiops.ingest_status, iid)["finished"])
+            self.assertFalse(self.ok(ingest.ingest_status, iid)["finished"])
         with patch("wikicore.formats.c4views.generate", side_effect=OSError("interrupted generation")):
-            result = run_op(wikiops.ingest_finish, self.ctx, iid)
+            result = run_op(ingest.ingest_finish, self.ctx, iid)
         self.assertEqual(result["error"]["code"], "operation_incomplete")
         self.assertEqual(result["error"]["object"]["available_generation"], sha256_file(self.wiki / "graph.json"))
         self.assertTrue(all(path.read_bytes() == data for path, data in old.items()))
         self.assertFalse(self.ctx.sources_path.exists())
-        finished = self.ok(wikiops.ingest_finish, iid)
+        finished = self.ok(ingest.ingest_finish, iid)
         self.assertEqual([x["name"] for x in finished["model_changes"]["nodes"]["added"]], ["B"])
         self.assertTrue(self.ctx.sources_path.is_file())
-        self.assertEqual(self.ok(wikiops.ingest_finish, iid)["model_changes"], finished["model_changes"])
+        self.assertEqual(self.ok(ingest.ingest_finish, iid)["model_changes"], finished["model_changes"])
 
         # Start each entry point with a stale view and verify that it repairs the whole generation.
         view = self.wiki / "c4/landscape.puml"
         def verify_view(title):
             self.assertIn(f'"{title}"', view.read_text("utf-8"))
-            self.assertTrue(self.ok(wikiops.wiki_graph_read, None, None, "model")["stored_graph_current"])
+            self.assertTrue(self.ok(pageread.wiki_graph_read, None, None, "model")["stored_graph_current"])
         view.write_bytes(b"stale")
         new_raw = "raw/moved.md"
         source.rename(self.root / new_raw)
-        self.ok(wikiops.source_relink, RAW, new_raw, sha)
+        self.ok(source_ops.source_relink, RAW, new_raw, sha)
         verify_view("B")
         ent = self.wiki / (name + ".md")
-        self.ok(wikiops.wiki_page_correct_batch, "владелец: уточнить имя", [
+        self.ok(pagewrite.wiki_page_correct_batch, "владелец: уточнить имя", [
             {"page": name, "expected_sha256": sha256_file(ent), "content": ent.read_text("utf-8").replace("# B\n", "# C\n")}])
         verify_view("C")
         self.put("DEF-0010-word", document("Термин").replace(RAW, new_raw))
@@ -297,20 +300,20 @@ class Acceptance(unittest.TestCase):
         flow = ("data", b, "Данные", UNKNOWN, "описан")
         self.put(a, element("A", flows=[flow]))
         self.put(b, element("B"))
-        self.ok(wikiops.wiki_catalog_rebuild)
-        iid = self.ok(wikiops.ingest_begin, [{"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}])["ingest_id"]
-        replacement = self.ok(wikiops.wiki_page_create, iid, "ENT", "successor", element("Преемник"))
+        self.ok(wikicatalog.wiki_catalog_rebuild)
+        iid = self.ok(ingest.ingest_begin, [{"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}])["ingest_id"]
+        replacement = self.ok(pagewrite.wiki_page_create, iid, "ENT", "successor", element("Преемник"))
         dest = Path(replacement["page"]).stem
         def edit(name, text):
-            return self.ok(wikiops.wiki_page_replace, name, sha256_file(self.wiki / (name + ".md")),
+            return self.ok(pagewrite.wiki_page_replace, name, sha256_file(self.wiki / (name + ".md")),
                            text, {"ingest_id": iid})
         edit(SUM, document("Источник", "пример"))
         edit(b, document("B").replace("status: draft", "status: superseded\nsuperseded_by: " + dest))
-        failed = run_op(wikiops.ingest_finish, self.ctx, iid)
+        failed = run_op(ingest.ingest_finish, self.ctx, iid)
         self.assertEqual(failed["data"]["lint"]["verdict"], "failed", failed)
         self.assertFalse(self.ctx.sources_path.exists())
         edit(a, element("A", flows=[("data", dest, *flow[2:])]))
-        report = self.ok(wikiops.ingest_finish, iid)["model_changes"]
+        report = self.ok(ingest.ingest_finish, iid)["model_changes"]
         self.assertEqual(report["replacements"], [{"before": b, "after": dest}])
         diff = report["edges"]["changed"][0]["fields"]
         self.assertIn({"field": "to", "before": "e_0003", "after": "e_0004"}, diff)
@@ -326,12 +329,12 @@ class Acceptance(unittest.TestCase):
                 severity = "note" if problem.startswith("превышен") else "error"
                 expected.append((severity, problem))
             source += f"~~~plantuml\n@startuml\n{header}\n{body}\n@enduml\n~~~\n\n"
-        iid = self.ok(wikiops.ingest_begin, [
+        iid = self.ok(ingest.ingest_begin, [
             {"path": RAW, "expected_sha256": sha256_file(self.root / RAW)}])["ingest_id"]
-        self.ok(wikiops.wiki_page_replace, SUM, sha256_file(self.wiki / (SUM + ".md")),
+        self.ok(pagewrite.wiki_page_replace, SUM, sha256_file(self.wiki / (SUM + ".md")),
                 document("Источник", source), {"ingest_id": iid})
-        self.ok(wikiops.wiki_page_create, iid, "ENT", "first", element("A"))
-        finish = run_op(wikiops.ingest_finish, self.ctx, iid)
+        self.ok(pagewrite.wiki_page_create, iid, "ENT", "first", element("A"))
+        finish = run_op(ingest.ingest_finish, self.ctx, iid)
         manual = run_op(checkops.wiki_lint_run, self.checker)
         def compare(findings):
             self.assertCountEqual([(f["severity"], f["reason"]) for f in findings
@@ -385,7 +388,7 @@ class Acceptance(unittest.TestCase):
                 self.assertEqual(jobs, [])
         self.put("ENT-0002-a", element("A") + "\n" + cases[0][0])
         with patch("subprocess.run", side_effect=AssertionError("unexpected Java")):
-            result = run_op(wikiops.wiki_catalog_rebuild, self.ctx)
+            result = run_op(wikicatalog.wiki_catalog_rebuild, self.ctx)
             self.assertTrue(result["error"]["object"]["diagnostics"][0]["forbidden_directive"])
             self.assertTrue(run_lint(self.root, self.ctx.rules).failed)
             manual = run_op(checkops.wiki_lint_run, self.checker)

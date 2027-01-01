@@ -23,8 +23,8 @@ from wikicore.formats.lines import check_new_text, decode_utf8
 from . import plantuml
 from wikicore.formats.lintrules import form_problems
 from wikicore.formats.markdown import as_list, page_kind, parse_meta, parse_page, split_frontmatter
-from .project_base import READ_LIMIT_CHARS, reconcile_dangling, write_page
-from .wikiops import existing_stems, rebuild_catalog, sha_arg
+from .project_base import READ_LIMIT_CHARS, reconcile_dangling, sha_arg, write_page
+from .wikicatalog import existing_stems, rebuild_catalog
 
 NL = chr(10)
 CR = chr(13)

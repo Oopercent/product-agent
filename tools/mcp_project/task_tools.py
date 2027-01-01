@@ -10,7 +10,9 @@ from typing import Literal
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import (
+    calculations, handoff, publishing, results, taskcard, taskfiles, taskstate,
+)
 from wikicore.base.errors import run_op
 from wikicore.entry.operations import EXTERNAL, READ, WRITE, Sync
 from wikicore.areas.wiki.project_base import Ctx
@@ -27,7 +29,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def task_list_tool(statuses: list[str] | None = None, all_statuses: bool = False,
                        without_status: bool = False, title: str | None = None,
                        due_only: bool = False, offset: int = 0) -> dict:
-        return run_op(taskops.task_list, ctx, statuses, all_statuses, without_status,
+        return run_op(taskcard.task_list, ctx, statuses, all_statuses, without_status,
                       title, due_only, offset)
 
     @tool("task_set_status", "Сменить статус или заменить пояснение по card_sha256. "
@@ -46,7 +48,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
                              spec: dict[str, str] | None = None,
                              events: dict[str, str] | None = None,
                              pages: list[dict[str, str]] | None = None) -> dict:
-        return run_op(taskops.task_set_status, ctx, task_id, expected_card_sha256, status,
+        return run_op(taskcard.task_set_status, ctx, task_id, expected_card_sha256, status,
                       explanation, owner_statement, spec, events, pages)
 
     @tool("task_create", "Обязательный next_step — одна строка до 500 знаков для начального "
@@ -58,7 +60,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "результата» и «Подтверждения и принятие» заполняет только сервер. Предупреждает "
           "об отсутствующих, повторяющихся и пустых разделах.", WRITE)
     def task_create_tool(title: str, card: str, next_step: str) -> dict:
-        return run_op(taskops.task_create, ctx, title, card, next_step)
+        return run_op(taskcard.task_create, ctx, title, card, next_step)
 
     @tool("task_read", "Во всех режимах status, explanation, status_since (null без статуса). "
           "Ответ содержит card_schema. Для схемы 2 во всех режимах также есть "
@@ -84,7 +86,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
                        mode: Literal["resume"] | None = None,
                        section_offset: int | None = None,
                        expected_card_sha256: str | None = None) -> dict:
-        return run_op(taskops.task_read, ctx, task_id, sections, mode, section_offset,
+        return run_op(taskstate.task_read, ctx, task_id, sections, mode, section_offset,
                       expected_card_sha256)
 
     @tool("task_decision_add", "Схема 2. Записать решение по текущей версии карточки. "
@@ -95,7 +97,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def task_decision_add_tool(task_id: str, expected_card_sha256: str, formulation: str,
                                owner_quote: str, reason: str,
                                rejected_options: list[str] | None = None) -> dict:
-        return run_op(taskops.task_decision_add, ctx, task_id, expected_card_sha256, formulation,
+        return run_op(taskcard.task_decision_add, ctx, task_id, expected_card_sha256, formulation,
                       owner_quote, reason, rejected_options)
 
     @tool("task_decision_change", "Схема 2. Изменить или отменить решение по номеру Р<n>. "
@@ -104,7 +106,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "хэш плана. При unknown сначала прочитайте task_status.", WRITE)
     def task_decision_change_tool(task_id: str, expected_card_sha256: str, number: str,
                                   formulation: str, owner_quote: str, reason: str) -> dict:
-        return run_op(taskops.task_decision_change, ctx, task_id, expected_card_sha256, number,
+        return run_op(taskcard.task_decision_change, ctx, task_id, expected_card_sha256, number,
                       formulation, owner_quote, reason)
 
     @tool("task_archive_read", "Схема 2. numbers — список номеров решений (Р1, Р2, …) "
@@ -113,7 +115,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "journal и card_sha256.", READ)
     def task_archive_read_tool(task_id: str, numbers: list[str] | None = None,
                                journal_limit: int | None = 0) -> dict:
-        return run_op(taskops.task_archive_read, ctx, task_id, numbers, journal_limit)
+        return run_op(taskcard.task_archive_read, ctx, task_id, numbers, journal_limit)
 
 
     @tool("task_update", "Изменить рабочие разделы карточки по expected_card_sha256. changes — "
@@ -134,7 +136,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "проверяются по тем же правилам, что при создании.", WRITE)
     def task_update_tool(task_id: str, expected_card_sha256: str,
                          changes: list[dict]) -> dict:
-        return run_op(taskops.task_update, ctx, task_id, expected_card_sha256, changes)
+        return run_op(taskcard.task_update, ctx, task_id, expected_card_sha256, changes)
 
     @tool("task_confirm", "Записать подтверждение плана владельцем: scope — область "
           "подтверждения, expected_plan_sha256 из task_read/task_status, owner_statement — "
@@ -142,7 +144,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "является независимым доказательством согласия.", WRITE)
     def task_confirm_tool(task_id: str, scope: str, expected_plan_sha256: str,
                           owner_statement: str) -> dict:
-        return run_op(taskops.task_confirm, ctx, task_id, scope, expected_plan_sha256,
+        return run_op(taskcard.task_confirm, ctx, task_id, scope, expected_plan_sha256,
                       owner_statement)
 
     @tool("task_status", "Текущие status, explanation, status_since и история status_history. "
@@ -154,7 +156,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "платные исходы второго мнения и консультаций), reviews — список проверок "
           "задачи как в task_read, ingest с этим task_id. Ничего не пишет.", READ)
     def task_status_tool(task_id: str) -> dict:
-        return run_op(taskops.task_status, ctx, task_id)
+        return run_op(taskstate.task_status, ctx, task_id)
 
     @tool("task_file_read", "Прочитать файл своей задачи (текст; PDF/DOCX/XLSX — извлечённый "
           "текст). range: {start_line, end_line}, обе границы включены. Возвращает sha256 "
@@ -165,19 +167,19 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def task_file_read_tool(task_id: str, relative_path: str,
                             range: dict | None = None, max_chars: int | None = None,
                             cursor: str | None = None) -> dict:
-        return run_op(taskops.task_file_read, ctx, task_id, relative_path, range, max_chars, cursor)
+        return run_op(taskfiles.task_file_read, ctx, task_id, relative_path, range, max_chars, cursor)
 
     @tool("task_file_create", "Создать новый рабочий текстовый файл в папке задачи (UTF-8, "
           "LF). Существующий файл не перезаписывается; карточка, handoff и calc_records "
           "защищены.", WRITE)
     def task_file_create_tool(task_id: str, relative_path: str, content: str) -> dict:
-        return run_op(taskops.task_file_create, ctx, task_id, relative_path, content)
+        return run_op(taskfiles.task_file_create, ctx, task_id, relative_path, content)
 
     @tool("task_file_replace", "Заменить рабочий файл задачи по expected_sha256. calc_records, "
           "карточка и handoff не меняются. Замена файла комплекта меняет его версию.", WRITE)
     def task_file_replace_tool(task_id: str, relative_path: str, expected_sha256: str,
                                content: str) -> dict:
-        return run_op(taskops.task_file_replace, ctx, task_id, relative_path,
+        return run_op(taskfiles.task_file_replace, ctx, task_id, relative_path,
                       expected_sha256, content)
 
     @tool("task_file_patch", "Изменить рабочий текстовый файл при совпадении expected_sha256. "
@@ -190,7 +192,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "и line_count.", WRITE)
     def task_file_patch_tool(task_id: str, relative_path: str, expected_sha256: str,
                              replacements: list[dict]) -> dict:
-        return run_op(taskops.task_file_patch, ctx, task_id, relative_path,
+        return run_op(taskfiles.task_file_patch, ctx, task_id, relative_path,
                       expected_sha256, replacements)
 
     @tool("calculation_run", "Исполнить сохранённый скрипт .py задачи отдельным процессом "
@@ -211,14 +213,14 @@ def register(tool: Callable, ctx: Ctx) -> None:
                              inputs: list[dict] | None = None, parameters: dict | None = None,
                              output_names: list[str] | None = None,
                              from_record: str | None = None) -> dict:
-        return run_op(taskops.calculation_run, ctx, task_id, script_path, expected_script_sha256,
+        return run_op(calculations.calculation_run, ctx, task_id, script_path, expected_script_sha256,
                       inputs, parameters, output_names, from_record)
 
     @tool("calculation_read", "Прочитать запись расчёта calc_records/<calculation_id>: "
           "скрипт и хэш, входы, параметры, выходы, статус, окружение, начало stdout/stderr, "
           "сверка печати и копий.", READ)
     def calculation_read_tool(task_id: str, calculation_id: str) -> dict:
-        return run_op(taskops.calculation_read, ctx, task_id, calculation_id)
+        return run_op(calculations.calculation_read, ctx, task_id, calculation_id)
 
     @tool("result_update", "Зафиксировать комплект результата в карточке: один primary_file "
           "и обязательные attachments (пути в папке задачи; [] допустим), обязательные "
@@ -232,7 +234,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "знаков или при невозможности подсчёта.", WRITE)
     def result_update_tool(task_id: str, expected_card_sha256: str, primary_file: str,
                            attachments: list[str], basis_references: list[dict]) -> dict:
-        return run_op(taskops.result_update, ctx, task_id, expected_card_sha256, primary_file,
+        return run_op(results.result_update, ctx, task_id, expected_card_sha256, primary_file,
                       attachments, basis_references)
 
     @tool("result_add_attachment", "Добавить один файл задачи к зарегистрированному комплекту. "
@@ -241,7 +243,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "отклоняется. Принятие прежнего состава остаётся при своей версии.", WRITE)
     def result_add_attachment_tool(task_id: str, expected_card_sha256: str,
                                    attachment: str) -> dict:
-        return run_op(taskops.result_add_attachment, ctx, task_id, expected_card_sha256, attachment)
+        return run_op(results.result_add_attachment, ctx, task_id, expected_card_sha256, attachment)
 
     @tool("result_accept", "Записать принятие владельцем конкретного комплекта "
           "(expected_content_sha256) в области scope; owner_statement — дословно. Только по "
@@ -249,7 +251,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "согласия.", WRITE)
     def result_accept_tool(task_id: str, expected_content_sha256: str, scope: str,
                            owner_statement: str) -> dict:
-        return run_op(taskops.result_accept, ctx, task_id, expected_content_sha256, scope,
+        return run_op(results.result_accept, ctx, task_id, expected_content_sha256, scope,
                       owner_statement)
 
     @tool("result_publish", "Разместить весь комплект в raw: destinations [{result_file, "
@@ -263,7 +265,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     def result_publish_tool(task_id: str, expected_content_sha256: str,
                             destinations: list[dict],
                             remove_working_copies: bool = False) -> dict:
-        return run_op(taskops.result_publish, ctx, task_id, expected_content_sha256, destinations,
+        return run_op(publishing.result_publish, ctx, task_id, expected_content_sha256, destinations,
                       remove_working_copies)
 
     @tool("result_export", "Подготовить файлы комплекта (expected_content_sha256) для передачи "
@@ -271,7 +273,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
           "не доказывает доставку пользователю.", READ, custom_response=True)
     def result_export_tool(run: Callable, task_id: str, expected_content_sha256: str) -> ToolResult:
         from fastmcp.utilities.types import File
-        out = run(taskops.result_export, ctx, task_id, expected_content_sha256)
+        out = run(results.result_export, ctx, task_id, expected_content_sha256)
         files = (out.get("data") or {}).get("files") or []
         blocks = []
         for f in files:
@@ -286,7 +288,7 @@ def register(tool: Callable, ctx: Ctx) -> None:
     @tool("handoff_read", "Прочитать handoff задачи: текст, хэш, серверный заголовок версий и "
           "что изменилось после сохранения.", READ)
     def handoff_read_tool(task_id: str) -> dict:
-        return run_op(taskops.handoff_read, ctx, task_id)
+        return run_op(handoff.handoff_read, ctx, task_id)
 
     @tool("handoff_save", "Сохранить handoff для продолжения работы. "
           "Передайте content для полного сохранения либо section (точный текст "
@@ -297,5 +299,5 @@ def register(tool: Callable, ctx: Ctx) -> None:
                           expected_result_sha256: str | None = None,
                           expected_handoff_sha256: str | None = None,
                           section: str | None = None, new_text: str | None = None) -> dict:
-        return run_op(taskops.handoff_save, ctx, task_id, expected_card_sha256, content,
+        return run_op(handoff.handoff_save, ctx, task_id, expected_card_sha256, content,
                       expected_result_sha256, expected_handoff_sha256, section, new_text)

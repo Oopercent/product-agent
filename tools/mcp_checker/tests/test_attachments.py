@@ -63,7 +63,7 @@ sys.addaudithook(audit)
 from wikicore.areas.wiki import wikilog
 from wikicore.formats import catalog, ledger  # noqa: E402
 from wikicore.areas.checks import checkops as K  # noqa: E402
-from wikicore.areas.wiki import wikiops as W, project_base  # noqa: E402
+from wikicore.areas.wiki import project_base, ingest, pagewrite  # noqa: E402
 from wikicore.formats.attachments import AttachmentResolver, ATTACHMENT_LIMITATION  # noqa: E402
 from wikicore.base.errors import run_op  # noqa: E402
 from wikicore.base.fsutil import sha256_file  # noqa: E402
@@ -184,9 +184,9 @@ def integration(root):
         return Response(run_op(K.ingest_lint_run, ctx, json["ingest_id"], json["expected_pages_sha256"]))
 
     pc = Ctx(root, "unused", checker=CheckerClient("http://example.invalid", 1, post=bridge))
-    begin = run_op(W.ingest_begin, pc, [{"path": "raw/a/spec.md", "expected_sha256": sha256_file(root / "raw/a/spec.md")}])
+    begin = run_op(ingest.ingest_begin, pc, [{"path": "raw/a/spec.md", "expected_sha256": sha256_file(root / "raw/a/spec.md")}])
     iid = begin["data"]["ingest_id"]
-    created = run_op(W.wiki_page_create, pc, iid, "SUM", "test", page("![[seq_base.png|600]]"))
+    created = run_op(pagewrite.wiki_page_create, pc, iid, "SUM", "test", page("![[seq_base.png|600]]"))
     check("ingest fixture", created["outcome"] == "completed", created)
     ing = ledger.ingest_states(pc.log_state())[iid]
     _, psha = ledger.ingest_page_set(pc.wiki, ing)
@@ -199,10 +199,10 @@ def integration(root):
     wikilog.append_records(pc.log_path, pc.log_state(), [{"type": "ingest_stage", "ingest_id": iid,
         "stage": "lint_result", "pages_sha256": psha, "sources": ledger.source_versions(ing),
         "verdict": "failed", "review_id": "RV-20000101-001"}])
-    status = run_op(W.ingest_status, pc, iid)
+    status = run_op(ingest.ingest_status, pc, iid)
     check("old stage not applicable", not status["data"]["lint"]["applies_to_current_pages"])
     before = ctx.journal_path.read_bytes()
-    result = run_op(W.ingest_finish, pc, iid)
+    result = run_op(ingest.ingest_finish, pc, iid)
     check("same ingest unchanged link completes", result["outcome"] == "completed" and len(calls) == 1, result)
     check("old journal prefix unchanged", ctx.journal_path.read_bytes().startswith(before))
     js = ctx.journal()
@@ -220,8 +220,8 @@ def integration(root):
     (root2 / "wiki").mkdir()
     c2 = K.CheckerCtx(root2, Path("unused"))
     p2 = Ctx(root2, "unused")
-    iid2 = run_op(W.ingest_begin, p2, [{"path": "raw/a/spec.md", "expected_sha256": sha256_file(root2 / "raw/a/spec.md")}])["data"]["ingest_id"]
-    run_op(W.wiki_page_create, p2, iid2, "SUM", "test", page("text"))
+    iid2 = run_op(ingest.ingest_begin, p2, [{"path": "raw/a/spec.md", "expected_sha256": sha256_file(root2 / "raw/a/spec.md")}])["data"]["ingest_id"]
+    run_op(pagewrite.wiki_page_create, p2, iid2, "SUM", "test", page("text"))
     ing2 = ledger.ingest_states(p2.log_state())[iid2]
     _, hash2 = ledger.ingest_page_set(p2.wiki, ing2)
     old2 = {"pages_sha256": hash2, "sources": ledger.source_versions(ing2)}

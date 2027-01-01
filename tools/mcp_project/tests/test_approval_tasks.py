@@ -20,8 +20,10 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 
 from wikicore.areas.wiki import approval as A  # noqa: E402
-from wikicore.areas.tasks import taskops as T  # noqa: E402
-from wikicore.areas.wiki import wikiops as W  # noqa: E402
+from wikicore.areas.tasks import (  # noqa: E402
+    calculations, handoff, publishing, results, taskcard, taskfiles, taskstate,
+)
+from wikicore.areas.wiki import ingest, pagewrite  # noqa: E402
 from wikicore.base.errors import run_op  # noqa: E402
 from wikicore.base.fsutil import seal, sha256_bytes, sha256_file  # noqa: E402
 from wikicore.formats.ledger import parse_log  # noqa: E402
@@ -210,12 +212,12 @@ def approval_checks(ctx, root):
 
     # страницы через ingest
     sha = sha256_file(root / "raw/a/spec.md")
-    r = op(W.ingest_begin, ctx, [{"path": "raw/a/spec.md", "expected_sha256": sha}])
+    r = op(ingest.ingest_begin, ctx, [{"path": "raw/a/spec.md", "expected_sha256": sha}])
     iid = r["data"]["ingest_id"]
-    op(W.wiki_page_create, ctx, iid, "SUM", "spec", SUM)
-    r = op(W.wiki_page_create, ctx, iid, "DEF", "klient", DEF)
+    op(pagewrite.wiki_page_create, ctx, iid, "SUM", "spec", SUM)
+    r = op(pagewrite.wiki_page_create, ctx, iid, "DEF", "klient", DEF)
     def_sha = r["data"]["sha256"]
-    r = op(W.ingest_finish, ctx, iid)
+    r = op(ingest.ingest_finish, ctx, iid)
     check("ingest finished", r["outcome"] == "completed", str(r))
 
     # approve
@@ -275,40 +277,40 @@ def approval_checks(ctx, root):
 # ======================================================================== tasks
 
 def task_checks(ctx, root):
-    r = op(T.task_create, ctx, "Сравнение подходов", CARD, next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "Сравнение подходов", CARD, next_step="Проверить")
     check("task create", r["outcome"] == "completed" and r["data"]["level"] == "L2", str(r))
     tid = r["data"]["task_id"]
     card_sha, plan_sha = r["data"]["card_sha256"], r["data"]["plan_sha256"]
-    r2 = op(T.task_create, ctx, "Вторая", "## Цель\n\nX.\n", next_step="Проверить")
+    r2 = op(taskcard.task_create, ctx, "Вторая", "## Цель\n\nX.\n", next_step="Проверить")
     check("task id sequence", r2["data"]["task_id"][:-3] == tid[:-3]
           and int(r2["data"]["task_id"][-3:]) == int(tid[-3:]) + 1, str(r2))
     check("task no level warn", any("уровень" in w for w in r2.get("warnings", [])))
-    r = op(T.task_create, ctx, "X", "## Состав результата\n\nподделка\n", next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "X", "## Состав результата\n\nподделка\n", next_step="Проверить")
     check("task create server section", code(r) == "protected_object", str(r))
-    r = op(T.task_create, ctx, "X", "a\r\nb", next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "X", "a\r\nb", next_step="Проверить")
     check("task create crlf", code(r) == "invalid_argument")
-    r = op(T.task_read, ctx, "T-1")
+    r = op(taskstate.task_read, ctx, "T-1")
     check("task read bad id", code(r) == "invalid_argument")
-    r = op(T.task_read, ctx, tid)
+    r = op(taskstate.task_read, ctx, tid)
     check("task read", r["data"]["card_sha256"] == card_sha and r["data"]["text"].startswith(
         "# Сравнение подходов"), str(r))
 
     # подтверждение плана
-    r = op(T.task_confirm, ctx, tid, "план целиком", "0" * 64, "Подтверждаю план")
+    r = op(taskcard.task_confirm, ctx, tid, "план целиком", "0" * 64, "Подтверждаю план")
     check("confirm stale plan", code(r) == "version_conflict")
-    r = op(T.task_confirm, ctx, tid, "план целиком", plan_sha, "Подтверждаю план")
+    r = op(taskcard.task_confirm, ctx, tid, "план целиком", plan_sha, "Подтверждаю план")
     check("confirm ok", r["outcome"] == "completed" and "не является" in r["data"]["note"], str(r))
     card_sha = r["data"]["card_sha256"]
     check("confirm keeps plan sha", Card((root / f"workspace/tasks/{tid}/task_card.md")
                                         .read_text(encoding="utf-8")).plan_sha256 == plan_sha)
 
     # update
-    r = op(T.task_update, ctx, tid, card_sha, [{"section": "Подтверждения и принятие",
+    r = op(taskcard.task_update, ctx, tid, card_sha, [{"section": "Подтверждения и принятие",
                                                 "content": "x"}])
     check("update server forbidden", code(r) == "protected_object")
-    r = op(T.task_update, ctx, tid, "1" * 64, [{"section": "Цель", "content": "Y"}])
+    r = op(taskcard.task_update, ctx, tid, "1" * 64, [{"section": "Цель", "content": "Y"}])
     check("update version", code(r) == "version_conflict")
-    r = op(T.task_update, ctx, tid, card_sha, [{"section": "Оставшаяся работа",
+    r = op(taskcard.task_update, ctx, tid, card_sha, [{"section": "Оставшаяся работа",
                                                 "content": "Расчёт итога."}])
     check("update add", r["outcome"] == "completed" and r["data"]["applied"][0]["action"] ==
           "added", str(r))
@@ -319,46 +321,46 @@ def task_checks(ctx, root):
     txt = (root / f"workspace/tasks/{tid}/task_card.md").read_text(encoding="utf-8")
     check("update keeps confirmations", "Подтверждаю план" in txt and
           txt.index("Оставшаяся работа") < txt.index("Подтверждения и принятие"), txt)
-    r = op(T.task_update, ctx, tid, card_sha, [{"section": "Уровень", "content": "L1"}])
+    r = op(taskcard.task_update, ctx, tid, card_sha, [{"section": "Уровень", "content": "L1"}])
     check("update level down warn", any("понижен" in w for w in r.get("warnings", [])), str(r))
     card_sha = r["data"]["card_sha256"]
-    r = op(T.task_update, ctx, tid, card_sha, [{"section": "Уровень", "content": "L2"}])
+    r = op(taskcard.task_update, ctx, tid, card_sha, [{"section": "Уровень", "content": "L2"}])
     card_sha, plan_sha = r["data"]["card_sha256"], r["data"]["plan_sha256"]
-    r = op(T.task_confirm, ctx, tid, "план целиком", plan_sha, "Подтверждаю новый план")
+    r = op(taskcard.task_confirm, ctx, tid, "план целиком", plan_sha, "Подтверждаю новый план")
     card_sha = r["data"]["card_sha256"]
 
     # файлы задачи
-    r = op(T.task_file_create, ctx, tid, "calc.py", SCRIPT)
+    r = op(taskfiles.task_file_create, ctx, tid, "calc.py", SCRIPT)
     check("file create", r["outcome"] == "completed", str(r))
     script_sha = r["data"]["sha256"]
-    r = op(T.task_file_create, ctx, tid, "calc.py", SCRIPT)
+    r = op(taskfiles.task_file_create, ctx, tid, "calc.py", SCRIPT)
     check("file create exists", code(r) == "already_exists", str(r))
     for bad in ("calc_records/x.txt", "task_card.md", "handoff.md", "../T-x/a.md",
                 ".tmp-product-agent-a"):
-        r = op(T.task_file_create, ctx, tid, bad, "x")
+        r = op(taskfiles.task_file_create, ctx, tid, bad, "x")
         check(f"file create protected {bad}", code(r) in ("protected_object", "path_forbidden",
                                                           "invalid_argument"), str(r))
-    r = op(T.task_file_read, ctx, tid, "calc.py", {"start_line": 1, "end_line": 1})
+    r = op(taskfiles.task_file_read, ctx, tid, "calc.py", {"start_line": 1, "end_line": 1})
     check("file read range", r["data"]["text"].startswith("import json") and
           r["data"]["end_line"] == 1 and r["data"]["sha256"] == script_sha, str(r))
-    r = op(T.task_file_replace, ctx, tid, "calc.py", "0" * 64, "x")
+    r = op(taskfiles.task_file_replace, ctx, tid, "calc.py", "0" * 64, "x")
     check("file replace version", code(r) == "version_conflict")
-    r = op(T.task_file_replace, ctx, tid, "task_card.md", card_sha, "x")
+    r = op(taskfiles.task_file_replace, ctx, tid, "task_card.md", card_sha, "x")
     check("file replace card protected", code(r) == "protected_object", str(r))
     wb(root / "raw/a/data.csv", "id,v\n1,10\n2,32\n")
     data_sha = sha256_file(root / "raw/a/data.csv")
 
     # расчёт
     inp = [{"path": "raw/a/data.csv", "expected_sha256": data_sha}]
-    r = op(T.calculation_run, ctx, tid, "calc.py", "0" * 64, inp, {})
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", "0" * 64, inp, {})
     check("calc script version", code(r) == "version_conflict")
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha,
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha,
            [{"path": "raw/a/data.csv", "expected_sha256": "0" * 64}], {})
     check("calc input version", code(r) == "version_conflict")
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha,
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha,
            [{"path": "config/servers.yaml", "expected_sha256": "0" * 64}], {})
     check("calc input forbidden area", code(r) == "path_forbidden", str(r))
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha, inp, {"k": 2}, ["total.json"])
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha, inp, {"k": 2}, ["total.json"])
     check("calc ok", r["outcome"] == "completed" and r["data"]["status"] == "succeeded", str(r))
     cid = r["data"]["calculation_id"]
     rec_dir = root / f"workspace/tasks/{tid}/calc_records/{cid}"
@@ -372,53 +374,53 @@ def task_checks(ctx, root):
           (rec_dir / "record.json").read_text(encoding="utf-8"))
     check("calc record removed env names", "AGENT_TEST_SECRET" in
           rec["environment"]["removed_env_names"])
-    r = op(T.calculation_read, ctx, tid, cid)
+    r = op(calculations.calculation_read, ctx, tid, cid)
     check("calc read", r["data"]["checks"]["seal_ok"] and r["data"]["checks"]["script_copy_ok"]
           and "ok 84" in r["data"]["stream_heads"]["stdout"], str(r)[:800])
-    r = op(T.calculation_run, ctx, tid, from_record=cid, script_path="calc.py")
+    r = op(calculations.calculation_run, ctx, tid, from_record=cid, script_path="calc.py")
     check("calc from_record exclusive", code(r) == "invalid_argument")
-    r = op(T.calculation_run, ctx, tid, from_record=cid)
+    r = op(calculations.calculation_run, ctx, tid, from_record=cid)
     check("calc from_record new id", r["data"]["status"] == "succeeded" and
           r["data"]["calculation_id"] != cid, str(r))
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha, inp)
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha, inp)
     check("calc parameters explicit", code(r) == "invalid_argument", str(r))
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha, parameters={})
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha, parameters={})
     check("calc inputs explicit", code(r) == "invalid_argument", str(r))
     # падающий скрипт
-    op(T.task_file_create, ctx, tid, "bad.py", "raise SystemExit(3)\n")
-    r = op(T.calculation_run, ctx, tid, "bad.py", sha256_bytes(b"raise SystemExit(3)\n"), [], {})
+    op(taskfiles.task_file_create, ctx, tid, "bad.py", "raise SystemExit(3)\n")
+    r = op(calculations.calculation_run, ctx, tid, "bad.py", sha256_bytes(b"raise SystemExit(3)\n"), [], {})
     check("calc failure not success", r["data"]["status"] == "failed" and
           r["data"]["exit_code"] == 3 and r.get("warnings"), str(r))
-    r = op(T.calculation_run, ctx, tid, "calc.py", script_sha, inp, {}, ["nope.json"])
+    r = op(calculations.calculation_run, ctx, tid, "calc.py", script_sha, inp, {}, ["nope.json"])
     check("calc missing output", r["data"]["status"] == "output_missing", str(r))
     # таймаут
     slow = "import time\ntime.sleep(30)\n"
-    op(T.task_file_create, ctx, tid, "slow.py", slow)
+    op(taskfiles.task_file_create, ctx, tid, "slow.py", slow)
     ctx.calc["timeout_seconds"] = 2
-    r = op(T.calculation_run, ctx, tid, "slow.py", sha256_bytes(slow.encode()), [], {})
+    r = op(calculations.calculation_run, ctx, tid, "slow.py", sha256_bytes(slow.encode()), [], {})
     check("calc timeout", r["data"]["status"] == "timeout", str(r))
     ctx.calc["timeout_seconds"] = 60
-    r = op(T.task_file_replace, ctx, tid, f"calc_records/{cid}/record.json",
+    r = op(taskfiles.task_file_replace, ctx, tid, f"calc_records/{cid}/record.json",
            sha256_file(rec_dir / "record.json"), "x")
     check("calc record protected", code(r) == "protected_object", str(r))
 
     # результат
-    op(T.task_file_create, ctx, tid, "report.md", "# Отчёт\n\nИтог 84 (расчёт).\n")
-    op(T.task_file_create, ctx, tid, "table.csv", "a,b\n1,2\n")
-    r = op(T.result_update, ctx, tid, card_sha, "report.md", ["table.csv"],
+    op(taskfiles.task_file_create, ctx, tid, "report.md", "# Отчёт\n\nИтог 84 (расчёт).\n")
+    op(taskfiles.task_file_create, ctx, tid, "table.csv", "a,b\n1,2\n")
+    r = op(results.result_update, ctx, tid, card_sha, "report.md", ["table.csv"],
            [{"kind": "calc", "ref": cid}, {"kind": "source", "ref": "raw/a/data.csv"}])
     check("result update", r["outcome"] == "completed", str(r))
     csha = r["data"]["content_sha256"]
     card_sha = r["data"]["card_sha256"]
-    r = op(T.result_update, ctx, tid, card_sha, "report.md", ["report.md"], [])
+    r = op(results.result_update, ctx, tid, card_sha, "report.md", ["report.md"], [])
     check("result duplicate file", code(r) == "invalid_argument")
-    r = op(T.result_update, ctx, tid, card_sha, "report.md", [], [{"kind": "calc",
+    r = op(results.result_update, ctx, tid, card_sha, "report.md", [], [{"kind": "calc",
                                                                    "ref": "C-999"}])
     check("result missing calc", code(r) == "not_found")
     for att, refs in ((None, []), ([], None)):
-        r = op(T.result_update, ctx, tid, card_sha, "report.md", att, refs)
+        r = op(results.result_update, ctx, tid, card_sha, "report.md", att, refs)
         check("result explicit lists " + str(att), code(r) == "invalid_argument", str(r))
-    r = op(T.task_status, ctx, tid)
+    r = op(taskstate.task_status, ctx, tid)
     st = r["data"]
     check("status result", st["result"]["content_sha256"] == csha and
           st["result"]["working_files_match"] and not st["result"]["accepted_current_version"],
@@ -433,7 +435,7 @@ def task_checks(ctx, root):
     original_card = card_path.read_bytes()
     for level in ("", "L3", "L1 и L2"):
         card_path.write_bytes(original_card.replace(b"\nL2\n", ("\n" + level + "\n").encode()))
-        r = op(T.result_publish, ctx, tid, csha, [
+        r = op(publishing.result_publish, ctx, tid, csha, [
             {"result_file": "report.md", "raw_path": "raw/invalid-level/report.md"}])
         check("publish invalid card level " + level, code(r) == "invalid_argument" and
               not (root / "raw/invalid-level").exists(), str(r))
@@ -442,73 +444,73 @@ def task_checks(ctx, root):
     # публикация до принятия L2
     dest = [{"result_file": "report.md", "raw_path": "raw/results/report.md"},
             {"result_file": "table.csv", "raw_path": "raw/results/table.csv"}]
-    r = op(T.result_publish, ctx, tid, csha, dest)
+    r = op(publishing.result_publish, ctx, tid, csha, dest)
     check("publish needs accept", code(r) == "confirmation_required", str(r))
-    r = op(T.result_accept, ctx, tid, "0" * 64, "весь комплект", "Принимаю")
+    r = op(results.result_accept, ctx, tid, "0" * 64, "весь комплект", "Принимаю")
     check("accept version", code(r) == "version_conflict")
-    r = op(T.result_accept, ctx, tid, csha, "весь комплект", "Принимаю отчёт")
+    r = op(results.result_accept, ctx, tid, csha, "весь комплект", "Принимаю отчёт")
     check("accept ok", r["outcome"] == "completed", str(r))
-    r = op(T.result_publish, ctx, tid, csha, dest[:1])
+    r = op(publishing.result_publish, ctx, tid, csha, dest[:1])
     check("publish whole set", code(r) == "invalid_argument", str(r))
-    r = op(T.result_publish, ctx, tid, csha, [dest[0], {"result_file": "table.csv",
+    r = op(publishing.result_publish, ctx, tid, csha, [dest[0], {"result_file": "table.csv",
                                                         "raw_path": "wiki/x.csv"}])
     check("publish outside raw", code(r) == "path_forbidden", str(r))
     wb(root / "raw/results/table.csv", "существующий\n")
-    r = op(T.result_publish, ctx, tid, csha, dest)
+    r = op(publishing.result_publish, ctx, tid, csha, dest)
     check("publish target exists", code(r) == "already_exists"
           and not (root / "raw/results/report.md").exists(), str(r))
     (root / "raw/results/table.csv").unlink()
-    r = op(T.result_publish, ctx, tid, csha, dest)
+    r = op(publishing.result_publish, ctx, tid, csha, dest)
     check("publish ok", r["outcome"] == "completed" and r["data"]["complete"]
           and len(r["data"]["ingest_pending"]["sources"]) == 2, str(r))
     check("publish bytes", (root / "raw/results/report.md").read_bytes() ==
           (root / f"workspace/tasks/{tid}/report.md").read_bytes())
     check("publish kept working copies", (root / f"workspace/tasks/{tid}/report.md").is_file())
-    r = op(T.task_status, ctx, tid)
+    r = op(taskstate.task_status, ctx, tid)
     pl = r["data"]["result"]["placements"]
     check("status placements", len(pl) == 2 and all(x["state"] == "matches" for x in pl), str(pl))
     # ingest продолжается штатно
-    ip = op(T.result_publish, ctx, tid, csha, dest)
+    ip = op(publishing.result_publish, ctx, tid, csha, dest)
     check("publish repeat exists", code(ip) == "already_exists")
 
     # export
-    r = op(T.result_export, ctx, tid, csha)
+    r = op(results.result_export, ctx, tid, csha)
     check("export prepared", r["outcome"] == "completed" and len(r["data"]["files"]) == 2
           and "не подтверждается" in r["data"]["note"], str(r)[:500])
 
     # изменение файла комплекта меняет версию
     rsha = sha256_file(root / f"workspace/tasks/{tid}/report.md")
-    r = op(T.task_file_replace, ctx, tid, "report.md", rsha, "# Отчёт\n\nИтог иной.\n")
+    r = op(taskfiles.task_file_replace, ctx, tid, "report.md", rsha, "# Отчёт\n\nИтог иной.\n")
     check("replace result file warns", any("версия комплекта" in w
                                            for w in r.get("warnings", [])), str(r))
-    r = op(T.result_export, ctx, tid, csha)
+    r = op(results.result_export, ctx, tid, csha)
     check("export stale files", code(r) == "version_conflict", str(r))
-    r = op(T.result_publish, ctx, tid, csha, dest)
+    r = op(publishing.result_publish, ctx, tid, csha, dest)
     check("publish stale files", code(r) in ("version_conflict", "already_exists"), str(r))
 
     # handoff
-    card_sha = op(T.task_read, ctx, tid)["data"]["card_sha256"]
-    r = op(T.handoff_save, ctx, tid, card_sha,
+    card_sha = op(taskstate.task_read, ctx, tid)["data"]["card_sha256"]
+    r = op(handoff.handoff_save, ctx, tid, card_sha,
            "## Состояние\n\nОтчёт опубликован.\n\n## Следующий шаг\n\ningest_begin.\n", csha)
     check("handoff save", r["outcome"] == "completed", str(r))
     hsha = r["data"]["sha256"]
-    r = op(T.handoff_save, ctx, tid, card_sha, "новый")
+    r = op(handoff.handoff_save, ctx, tid, card_sha, "новый")
     check("handoff exists needs sha", code(r) == "already_exists")
-    r = op(T.handoff_read, ctx, tid)
+    r = op(handoff.handoff_read, ctx, tid)
     check("handoff read", r["data"]["sha256"] == hsha and
           r["data"]["header"]["content_sha256"] == csha and
           not r["data"]["versions_changed_since"], str(r)[:800])
-    op(T.task_update, ctx, tid, card_sha, [{"section": "Оставшаяся работа",
+    op(taskcard.task_update, ctx, tid, card_sha, [{"section": "Оставшаяся работа",
                                             "content": "ingest."}])
-    r = op(T.handoff_read, ctx, tid)
+    r = op(handoff.handoff_read, ctx, tid)
     check("handoff progress changes card not plan", "card" in r["data"]["versions_changed_since"]
           and "plan" not in r["data"]["versions_changed_since"], str(r))
-    r = op(T.task_status, ctx, tid)
+    r = op(taskstate.task_status, ctx, tid)
     check("status handoff", r["data"]["handoff"]["sha256"] == hsha, str(r["data"]["handoff"]))
 
 
 def cleanup_checks(ctx, root):
-    r = op(T.task_create, ctx, "Удаление только итогов", CARD.replace("L2", "L1"), next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "Удаление только итогов", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     card_sha = r["data"]["card_sha256"]
     td = root / "workspace/tasks" / tid
@@ -516,46 +518,46 @@ def cleanup_checks(ctx, root):
     wb(td / "input.csv", "x\n1\n")
     wb(td / "keep.py", "print('сохранить')\n")
     wb(td / "calc_input.csv", "x\n2\n")
-    calc = op(T.calculation_run, ctx, tid, "keep.py", sha256_file(td / "keep.py"),
+    calc = op(calculations.calculation_run, ctx, tid, "keep.py", sha256_file(td / "keep.py"),
               [{"path": f"workspace/tasks/{tid}/calc_input.csv",
                 "expected_sha256": sha256_file(td / "calc_input.csv")}], {})
     calc_id = calc["data"]["calculation_id"]
-    r = op(T.result_update, ctx, tid, card_sha, "r.md", ["input.csv", "keep.py", "calc_input.csv"],
+    r = op(results.result_update, ctx, tid, card_sha, "r.md", ["input.csv", "keep.py", "calc_input.csv"],
            [{"kind": "task_file", "ref": "input.csv"}])
     sha = r["data"]["content_sha256"]
     dest = [{"result_file": n, "raw_path": f"raw/cleanup/{n}"}
             for n in ("r.md", "input.csv", "keep.py", "calc_input.csv")]
-    original = T.atomic_create
+    original = publishing.atomic_create
     def broken(path, data):
         if path.name == "input.csv":
             raise OSError("контрольный сбой во временной базе")
         return original(path, data)
-    T.atomic_create = broken
+    publishing.atomic_create = broken
     try:
-        r = op(T.result_publish, ctx, tid, sha, dest, True)
+        r = op(publishing.result_publish, ctx, tid, sha, dest, True)
     finally:
-        T.atomic_create = original
+        publishing.atomic_create = original
     check("cleanup partial keeps all", r["outcome"] == "partial" and
           all((td / n).is_file() for n in ("r.md", "input.csv", "keep.py")), str(r))
     dest[0]["expected_target_sha256"] = sha256_file(root / "raw/cleanup/r.md")
-    r = op(T.result_publish, ctx, tid, sha, dest, True)
+    r = op(publishing.result_publish, ctx, tid, sha, dest, True)
     check("cleanup only final copy removed", r["outcome"] == "completed" and
           not (td / "r.md").exists() and all((td / n).is_file() for n in
               ("input.csv", "keep.py", "calc_input.csv", f"calc_records/{calc_id}/record.json")), str(r))
-    r = op(T.task_create, ctx, "Mismatch", CARD.replace("L2", "L1"), next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "Mismatch", CARD.replace("L2", "L1"), next_step="Проверить")
     tid2 = r["data"]["task_id"]
     td2 = root / "workspace/tasks" / tid2
     wb(td2 / "r.md", "# R\n")
-    r = op(T.result_update, ctx, tid2, r["data"]["card_sha256"], "r.md", [], [])
+    r = op(results.result_update, ctx, tid2, r["data"]["card_sha256"], "r.md", [], [])
     sha2 = r["data"]["content_sha256"]
     def mismatch(path, data):
         return original(path, b"mismatch\n")
-    T.atomic_create = mismatch
+    publishing.atomic_create = mismatch
     try:
-        r = op(T.result_publish, ctx, tid2, sha2,
+        r = op(publishing.result_publish, ctx, tid2, sha2,
                [{"result_file": "r.md", "raw_path": "raw/mismatch/r.md"}], True)
     finally:
-        T.atomic_create = original
+        publishing.atomic_create = original
     check("cleanup mismatch keeps working", r["outcome"] != "completed" and
           (td2 / "r.md").is_file() and not r["data"]["working_copies_removed"], str(r))
 
@@ -564,7 +566,7 @@ def gate_checks(ctx, root):
     script = "print('gate test')\n"
     sh = sha256_bytes(script.encode())
     def create(level):
-        r = op(T.task_create, ctx, "Gate " + level, CARD.replace("L2", level), next_step="Проверить")
+        r = op(taskcard.task_create, ctx, "Gate " + level, CARD.replace("L2", level), next_step="Проверить")
         tid = r["data"]["task_id"]
         td = root / "workspace/tasks" / tid
         wb(td / "run.py", script)
@@ -572,16 +574,16 @@ def gate_checks(ctx, root):
     tid, td, path = create("L1")
     def run(**kwargs):
         if "from_record" in kwargs:
-            return op(T.calculation_run, ctx, tid, **kwargs)
-        return op(T.calculation_run, ctx, tid, "run.py", sh, [], {}, **kwargs)
+            return op(calculations.calculation_run, ctx, tid, **kwargs)
+        return op(calculations.calculation_run, ctx, tid, "run.py", sh, [], {}, **kwargs)
     def confirm():
         c = Card(path.read_text(encoding="utf-8"))
-        return op(T.task_confirm, ctx, tid, "любая свободная область", c.plan_sha256,
+        return op(taskcard.task_confirm, ctx, tid, "любая свободная область", c.plan_sha256,
                   "Подтверждаю актуальный план")
     def denied(name, expected="confirmation_required", **kwargs):
         before = sorted(p.name for p in (td / "calc_records").glob("C-*"))
-        with patch.object(T, "_new_calc_dir") as allocation, \
-                patch.object(T.subprocess, "Popen") as start:
+        with patch.object(calculations, "_new_calc_dir") as allocation, \
+                patch.object(calculations.subprocess, "Popen") as start:
             r = run(**kwargs)
         after = sorted(p.name for p in (td / "calc_records").glob("C-*"))
         check(name, code(r) == expected and r["outcome"] == "not_applied" and
@@ -602,9 +604,9 @@ def gate_checks(ctx, root):
           rec_path.read_bytes() == old_record, str(r))
     for arg, value in (("script_path", "run.py"), ("expected_script_sha256", sh),
                        ("inputs", []), ("parameters", {}), ("output_names", [])):
-        r = op(T.calculation_run, ctx, tid, from_record=cid, **{arg: value})
+        r = op(calculations.calculation_run, ctx, tid, from_record=cid, **{arg: value})
         check("from_record exclusive " + arg, code(r) == "invalid_argument", str(r))
-    op(T.task_update, ctx, tid, sha256_file(path), [{"section": "Уровень", "content": "L2"}])
+    op(taskcard.task_update, ctx, tid, sha256_file(path), [{"section": "Уровень", "content": "L2"}])
     blank_l2 = path.read_text(encoding="utf-8")
     plan = Card(blank_l2).plan_sha256
     denied("L1 raised to L2 requires confirmation")
@@ -625,15 +627,15 @@ def gate_checks(ctx, root):
         denied("L2 replay denies " + name, from_record=cid)
     wb(path, blank_l2)
     confirm()
-    op(T.task_update, ctx, tid, sha256_file(path), [{"section": "Цель", "content": "Иная"}])
+    op(taskcard.task_update, ctx, tid, sha256_file(path), [{"section": "Цель", "content": "Иная"}])
     denied("L2 stale hash")
     denied("L2 replay stale hash", from_record=cid)
     confirm()
-    op(T.task_update, ctx, tid, sha256_file(path), [{"section": "Прогресс", "content": "Готово"}])
+    op(taskcard.task_update, ctx, tid, sha256_file(path), [{"section": "Прогресс", "content": "Готово"}])
     depth = 0
     lock = ctx.task_lock
-    allocate = T._new_calc_dir
-    popen = T.subprocess.Popen
+    allocate = calculations._new_calc_dir
+    popen = calculations.subprocess.Popen
     @contextmanager
     def tracked(task):
         nonlocal depth
@@ -649,12 +651,12 @@ def gate_checks(ctx, root):
     def locked_start(*args, **kwargs):
         check("process start under task lock", depth == 1)
         return popen(*args, **kwargs)
-    with patch.object(ctx, "task_lock", tracked), patch.object(T, "_new_calc_dir", locked_allocate), \
-            patch.object(T.subprocess, "Popen", locked_start):
+    with patch.object(ctx, "task_lock", tracked), patch.object(calculations, "_new_calc_dir", locked_allocate), \
+            patch.object(calculations.subprocess, "Popen", locked_start):
         r = run()
     check("L2 current confirmation runs", r["data"]["status"] == "succeeded", str(r))
     r = run(from_record=cid)
-    record = op(T.calculation_read, ctx, tid, r["data"]["calculation_id"])["data"]["record"]
+    record = op(calculations.calculation_read, ctx, tid, r["data"]["calculation_id"])["data"]["record"]
     check("L2 replay current plan not old record", record["plan_sha256"] ==
           Card(path.read_text(encoding="utf-8")).plan_sha256 and
           rec_path.read_bytes() == old_record and record["from_record"] == cid)
@@ -665,25 +667,25 @@ def gate_checks(ctx, root):
         denied("invalid replay level " + level, "invalid_argument", from_record=cid)
     for replay in (False, True):
         wb(path, valid)
-        environment = T._calc_env
+        environment = calculations._calc_env
         def update_before_start(context):
             # Штатное обновление возможно, пока готовится временная папка.
-            op(T.task_update, ctx, tid, sha256_file(path),
+            op(taskcard.task_update, ctx, tid, sha256_file(path),
                [{"section": "Прогресс", "content": "Изменилось перед стартом"}])
             return environment(context)
-        with patch.object(T, "_calc_env", side_effect=update_before_start):
+        with patch.object(calculations, "_calc_env", side_effect=update_before_start):
             denied("card changed before start " + str(replay), "version_conflict",
                    **({"from_record": cid} if replay else {}))
         wb(path, valid)
         before = sorted(p.name for p in (td / "calc_records").glob("C-*"))
-        original_create = T.atomic_create
+        original_create = calculations.atomic_create
         def external_edit(target, data):
             out = original_create(target, data)
             if target.name == "script.py":
                 wb(path, valid + "\n## Внешняя правка\n\nИзменено перед стартом.\n")
             return out
-        with patch.object(T, "atomic_create", side_effect=external_edit), \
-                patch.object(T.subprocess, "Popen") as start:
+        with patch.object(calculations, "atomic_create", side_effect=external_edit), \
+                patch.object(calculations.subprocess, "Popen") as start:
             r = run(**({"from_record": cid} if replay else {}))
         check("card changed during copies no record " + str(replay),
               code(r) == "version_conflict" and not start.called and
@@ -693,42 +695,42 @@ def gate_checks(ctx, root):
     # Подтверждение уровня L1 не разрешает расчёт после повышения до L2.
     raised, raised_dir, raised_path = create("L1")
     c = Card(raised_path.read_text(encoding="utf-8"))
-    op(T.task_confirm, ctx, raised, "план", c.plan_sha256, "Подтверждаю L1")
-    op(T.task_update, ctx, raised, sha256_file(raised_path),
+    op(taskcard.task_confirm, ctx, raised, "план", c.plan_sha256, "Подтверждаю L1")
+    op(taskcard.task_update, ctx, raised, sha256_file(raised_path),
        [{"section": "Уровень", "content": "L2"}])
-    with patch.object(T.subprocess, "Popen") as start:
-        r = op(T.calculation_run, ctx, raised, "run.py", sh, [], {})
+    with patch.object(calculations.subprocess, "Popen") as start:
+        r = op(calculations.calculation_run, ctx, raised, "run.py", sh, [], {})
     check("L1 confirmation invalid on upgrade", code(r) == "confirmation_required" and
           not start.called and not (raised_dir / "calc_records").exists(), str(r))
     tid0, td0, path0 = create("L0")
-    r = op(T.calculation_run, ctx, tid0, "run.py", sh, [], {})
+    r = op(calculations.calculation_run, ctx, tid0, "run.py", sh, [], {})
     check("L0 no extra gate", r["data"]["status"] == "succeeded", str(r))
-    r = op(T.calculation_run, ctx, tid0, from_record=r["data"]["calculation_id"])
+    r = op(calculations.calculation_run, ctx, tid0, from_record=r["data"]["calculation_id"])
     check("L0 replay no extra gate", r["data"]["status"] == "succeeded", str(r))
     # У свежей L2-задачи отказ не создаёт даже calc_records.
     fresh, fresh_dir, fresh_path = create("L2")
-    with patch.object(T.subprocess, "Popen") as start:
-        r = op(T.calculation_run, ctx, fresh, "run.py", sh, [], {})
+    with patch.object(calculations.subprocess, "Popen") as start:
+        r = op(calculations.calculation_run, ctx, fresh, "run.py", sh, [], {})
     check("fresh L2 no calc directory or process", code(r) == "confirmation_required" and
           not (fresh_dir / "calc_records").exists() and not start.called, str(r))
 
 
 def plan_checks(ctx, root):
-    r = op(T.task_create, ctx, "Хэш плана", CARD + "\n## Метод\n\nA\n\n## Данные\n\nB\n"
+    r = op(taskcard.task_create, ctx, "Хэш плана", CARD + "\n## Метод\n\nA\n\n## Данные\n\nB\n"
            "\n## Ограничения\n\nC\n", next_step="Проверить")
     tid = r["data"]["task_id"]
     path = root / "workspace/tasks" / tid / "task_card.md"
     initial = path.read_text(encoding="utf-8")
     plan = Card(initial).plan_sha256
-    r = op(T.task_confirm, ctx, tid, "произвольная область", plan, "Подтверждаю")
+    r = op(taskcard.task_confirm, ctx, tid, "произвольная область", plan, "Подтверждаю")
     check("plan confirmation schema", r["data"]["confirmation"]["plan_hash_schema"] ==
           PLAN_HASH_SCHEMA and PLAN_HASH_SCHEMA == 2)
     for section in ("Оставшаяся работа", "Оставшаяся работа, блокеры и следующий шаг",
                     "Прогресс", "Выполнено", "Блокеры", "Следующий шаг"):
         for body in ("A", "B", None):
-            r = op(T.task_update, ctx, tid, sha256_file(path),
+            r = op(taskcard.task_update, ctx, tid, sha256_file(path),
                    [{"section": section, "content": body}])
-            st = op(T.task_status, ctx, tid)
+            st = op(taskstate.task_status, ctx, tid)
             check("operational hash " + section + " " + str(body),
                   r["outcome"] == "completed" and r["data"]["plan_sha256"] == plan and
                   st["data"]["confirmations"][0]["current"] and
@@ -738,9 +740,9 @@ def plan_checks(ctx, root):
         check("server section keeps plan " + section, altered.plan_sha256 == plan)
     for section in ("Цель", "Метод", "Данные", "Уровень", "Ограничения",
                     "Неизвестный рабочий раздел", "Прогресс проекта", "прогресс"):
-        r = op(T.task_update, ctx, tid, sha256_file(path),
+        r = op(taskcard.task_update, ctx, tid, sha256_file(path),
                [{"section": section, "content": "L1" if section == "Уровень" else "Иное"}])
-        st = op(T.task_status, ctx, tid)
+        st = op(taskstate.task_status, ctx, tid)
         check("substantive hash invalidates " + section,
               r["data"]["plan_sha256"] != plan and not st["data"]["confirmations"][0]["current"]
               and any("подтвердите план заново" in w for w in r.get("warnings", [])), str(r))
@@ -750,15 +752,15 @@ def plan_checks(ctx, root):
     # Даже при совпадении байтового хэша старая схема не становится новой.
     legacy = {"kind": "plan", "plan_sha256": plan, "owner_statement": "Старое подтверждение"}
     wb(path, Card(initial).with_server(SEC_CONFIRM, [legacy]))
-    r = op(T.task_status, ctx, tid)
+    r = op(taskstate.task_status, ctx, tid)
     check("legacy schema not current", not r["data"]["confirmations"][0]["current"] and
           any("подтвердите план заново" in w for w in r.get("warnings", [])), str(r))
-    r = op(T.task_update, ctx, tid, sha256_file(path), [{"section": "Прогресс", "content": "A"}])
+    r = op(taskcard.task_update, ctx, tid, sha256_file(path), [{"section": "Прогресс", "content": "A"}])
     check("legacy update asks reconfirm", r["data"]["plan_sha256"] == plan and
           any("подтвердите план заново" in w for w in r.get("warnings", [])) and
           Card(path.read_text(encoding="utf-8")).confirmations == [legacy], str(r))
-    r = op(T.task_confirm, ctx, tid, "область не классифицируется", plan, "Подтверждаю заново")
-    st = op(T.task_status, ctx, tid)
+    r = op(taskcard.task_confirm, ctx, tid, "область не классифицируется", plan, "Подтверждаю заново")
+    st = op(taskstate.task_status, ctx, tid)
     check("legacy kept after new confirmation", Card(path.read_text(encoding="utf-8"))
           .confirmations[0] == legacy and st["data"]["confirmations"][1]["current"] and
           not st.get("warnings"), str(st))
@@ -769,13 +771,13 @@ def plan_checks(ctx, root):
 
 
 def reference_checks(ctx, root):
-    r = op(T.task_create, ctx, "Основания", CARD.replace("L2", "L1"), next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "Основания", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     td = root / "workspace/tasks" / tid
     wb(td / "report.md", "# Итог\n")
     card_path = td / "task_card.md"
     def update(refs):
-        return op(T.result_update, ctx, tid, sha256_file(card_path), "report.md", [], refs)
+        return op(results.result_update, ctx, tid, sha256_file(card_path), "report.md", [], refs)
     page = root / "wiki/SUM-0001-spec.md"
     page_sha = sha256_file(page)
     for ref in ("SUM-0001-spec", "SUM-0001-spec.md", "wiki/SUM-0001-spec.md"):
@@ -801,7 +803,7 @@ def reference_checks(ctx, root):
         check("wiki basis invalid " + ref, code(r) == expected, str(r))
     r = update([{"kind": "wiki", "ref": "SUM-0001-spec"}])
     content = r["data"]["content_sha256"]
-    op(T.result_accept, ctx, tid, content, "комплект", "Принимаю")
+    op(results.result_accept, ctx, tid, content, "комплект", "Принимаю")
     before = card_path.read_bytes()
     text = page.read_bytes()
     try:
@@ -809,7 +811,7 @@ def reference_checks(ctx, root):
         check("existing basis is snapshot", Card(card_path.read_text(encoding="utf-8"))
               .result["basis_references"][0]["sha256"] == page_sha and
               card_path.read_bytes() == before)
-        r = op(T.task_status, ctx, tid)
+        r = op(taskstate.task_status, ctx, tid)
         check("basis change does not rewrite acceptance", r["data"]["result"]
               ["accepted_current_version"], str(r))
     finally:
@@ -836,7 +838,7 @@ def make_web_page(root, text: str):
 
 
 def web_page_reference_checks(ctx, root):
-    r = op(T.task_create, ctx, "Основание страница", CARD.replace("L2", "L1"), next_step="Проверить")
+    r = op(taskcard.task_create, ctx, "Основание страница", CARD.replace("L2", "L1"), next_step="Проверить")
     tid = r["data"]["task_id"]
     td = root / "workspace/tasks" / tid
     wb(td / "report.md", "# Итог\n")
@@ -845,7 +847,7 @@ def web_page_reference_checks(ctx, root):
     rid = receipt.record_id
 
     def update(refs):
-        return op(T.result_update, ctx, tid, sha256_file(card_path), "report.md", [], refs)
+        return op(results.result_update, ctx, tid, sha256_file(card_path), "report.md", [], refs)
 
     def ref(**over):
         item = {"kind": "web", "ref": rid + "#1", "record_sha256": receipt.sha256,
@@ -887,7 +889,7 @@ def web_page_reference_checks(ctx, root):
 
 
 def attachment_checks(ctx, root):
-    task = op(T.task_create, ctx, "Дополнение комплекта", CARD, next_step="Проверить")["data"]
+    task = op(taskcard.task_create, ctx, "Дополнение комплекта", CARD, next_step="Проверить")["data"]
     tid = task["task_id"]
     folder = ctx.vault.tasks / tid
     card_path = folder / "task_card.md"
@@ -897,7 +899,7 @@ def attachment_checks(ctx, root):
 
     def reject(expected, *, attachment="new.md", card_sha=None):
         before = card_path.read_bytes()
-        r = op(T.result_add_attachment, ctx, tid, card_sha or sha256_file(card_path), attachment)
+        r = op(results.result_add_attachment, ctx, tid, card_sha or sha256_file(card_path), attachment)
         check(f"append rejects {expected} for {attachment}", r["outcome"] == "not_applied"
               and code(r) == expected and card_path.read_bytes() == before, str(r))
 
@@ -914,7 +916,7 @@ def attachment_checks(ctx, root):
         {"kind": "source", "ref": "raw/a/spec.md", "excerpt": "Определение клиента"},
         {"kind": "calc", "ref": "C-001"}, {"kind": "task_file", "ref": "notes.md"},
         {"kind": "assumption", "ref": "условие", "detail": {"scope": ["внутренняя"]}}]
-    r = op(T.result_update, ctx, tid, task["card_sha256"], "main.md", ["data/old.csv"], refs)
+    r = op(results.result_update, ctx, tid, task["card_sha256"], "main.md", ["data/old.csv"], refs)
     old = card().result
     old_card = r["data"]["card_sha256"]
     reject("version_conflict", card_sha=task["card_sha256"])
@@ -936,14 +938,14 @@ def attachment_checks(ctx, root):
     (folder / "data/old.csv").unlink()
     reject("version_conflict")
     wb(folder / "data/old.csv", "data/old.csv")
-    r = op(T.result_add_attachment, ctx, tid, old_card, "new.md")
+    r = op(results.result_add_attachment, ctx, tid, old_card, "new.md")
     added = card().result
     check("append preserves files and rich refs", r["outcome"] == "completed"
           and added["files"][:-1] == old["files"] and added["basis_references"] == old["basis_references"]
           and added["content_sha256"] != old["content_sha256"], str(r))
     reject("version_conflict", card_sha=old_card)
     reject("invalid_argument")
-    r = op(T.result_update, ctx, tid, card().sha256, "main.md", ["data/old.csv", "new.md"], refs)
+    r = op(results.result_update, ctx, tid, card().sha256, "main.md", ["data/old.csv", "new.md"], refs)
     full = card().result
     check("append matches full update", r["outcome"] == "completed" and
           all(added[k] == full[k] for k in ("files", "basis_references", "content_sha256")), str(r))
@@ -951,7 +953,7 @@ def attachment_checks(ctx, root):
     # Старая карточка могла содержать wiki-основание без зафиксированного хэша.
     legacy = dict(old, basis_references=[{"kind": "wiki", "ref": "SUM-0001-spec"}])
     wb(card_path, card().with_server(SEC_RESULT, legacy))
-    r = op(T.result_add_attachment, ctx, tid, card().sha256, "new.md")
+    r = op(results.result_add_attachment, ctx, tid, card().sha256, "new.md")
     check("append preserves legacy ref exactly", r["outcome"] == "completed"
           and card().result["basis_references"] == legacy["basis_references"], str(r))
     broken = dict(legacy, content_sha256="0" * 64)
@@ -965,8 +967,8 @@ def attachment_checks(ctx, root):
     names = [f"n{i}.txt" for i in range(50)]
     for name in names:
         wb(folder / name, name)
-    op(T.result_update, ctx, tid, card().sha256, "main.md", names[:-1], [])
-    r = op(T.result_add_attachment, ctx, tid, card().sha256, names[-1])
+    op(results.result_update, ctx, tid, card().sha256, "main.md", names[:-1], [])
+    r = op(results.result_add_attachment, ctx, tid, card().sha256, names[-1])
     check("append 50th file", r["outcome"] == "completed" and len(card().result["files"]) == 51, str(r))
     reject("invalid_argument")
 
@@ -975,7 +977,7 @@ def fail_fast_checks(ctx):
     from mcp_project import project_server as PS
     original = builtins.__import__
     for package, module in (("wikicore.areas.wiki", "approval"),
-                            ("wikicore.areas.tasks", "taskops")):
+                            ("wikicore.areas.tasks", "taskcard")):
         def missing(name, globals=None, locals=None, fromlist=(), level=0):
             if name == package and module in fromlist:
                 raise ImportError("test missing " + module)
@@ -1000,7 +1002,7 @@ builtins.__import__ = missing
 PS.make_ctx = lambda: None
 PS.main()
 """
-        r = T.subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", diagnostic],
+        r = calculations.subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", diagnostic],
                              capture_output=True, text=True, encoding="utf-8", timeout=30,
                              cwd=str(ctx.vault.root))
         check("fail fast process exit and stderr " + module, r.returncode == 1 and

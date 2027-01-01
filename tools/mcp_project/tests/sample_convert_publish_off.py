@@ -7,7 +7,7 @@ from wikicore.areas.conversion.convertops import convert
 from wikicore.base.errors import run_op
 from wikicore.base.fsutil import sha256_file
 from wikicore.areas.wiki.project_base import Ctx
-from wikicore.areas.wiki import approval, wikiops
+from wikicore.areas.wiki import approval, ingest, pagewrite
 from test_project import RULES, SUM, FakeChecker
 from testsupport.checker_stub import CheckerClient
 
@@ -25,15 +25,15 @@ class Publication(ConversionCase):
             return result['data']
 
         def begin(paths):
-            return ok(wikiops.ingest_begin, [
+            return ok(ingest.ingest_begin, [
                 dict(path=p, expected_sha256=sha256_file(self.root / p)) for p in paths])
 
         source = self.epub(second_title='Before')
         first = ok(convert, 'raw/book.epub', sha256_file(source), mode='off')
         old = next(p for p in first['outputs'] if p.endswith('-Before.md'))
         iid = begin(first['outputs'])['ingest_id']
-        summary = ok(wikiops.wiki_page_create, iid, 'SUM', 'chapter', SUM.format(src=old))['page']
-        ok(wikiops.ingest_finish, iid)
+        summary = ok(pagewrite.wiki_page_create, iid, 'SUM', 'chapter', SUM.format(src=old))['page']
+        ok(ingest.ingest_finish, iid)
         name = 'DEF-0002-chapter.md'
         page = self.root / 'wiki' / name
         draft = (f'---\nstatus: draft\naliases: [Глава]\nsources: [{old}]\n---\n'
@@ -47,7 +47,7 @@ class Publication(ConversionCase):
         data = begin(new['outputs'])
         info, = data['approved_pages']
         self.assertEqual(info['missing_citations'][0]['excerpt'], 'Last paragraph')
-        error = run_op(wikiops.ingest_finish, ctx, data['ingest_id'])['error']
+        error = run_op(ingest.ingest_finish, ctx, data['ingest_id'])['error']
         self.assertIn(info, error['object'])
 
     def test_repeat_after_manual_edit(self):

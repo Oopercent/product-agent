@@ -81,8 +81,8 @@ class WikiReader:
         if op not in OPERATIONS:
             # Сервер такие имена не регистрирует; защита на случай прямого вызова ядра.
             raise OpError("unknown_operation", "операция не входит в wiki_ro", op)
-        from . import wikiops
-        fn = getattr(wikiops, op)
+        from . import pageread
+        fn = getattr(pageread, op)
         with self._lock:
             self.seq += 1
             seq = self.seq

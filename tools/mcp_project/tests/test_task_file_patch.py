@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from wikicore.areas.tasks import taskops as T
+from wikicore.areas.tasks import results, taskcard, taskfiles
 from wikicore.base.errors import run_op
 from wikicore.base.fsutil import sha256_bytes
 from wikicore.formats.lines import split_lines
@@ -27,7 +27,7 @@ class TaskEdits(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.ctx = Ctx(temp.name, RULES)
         body = f"## Цель\n\nГотовый отчёт\n\n## {PROGRESS}\n\nНачато\n"
-        created = run_op(T.task_create, self.ctx, "Правка", body, next_step="Проверить")
+        created = run_op(taskcard.task_create, self.ctx, "Правка", body, next_step="Проверить")
         self.assertEqual(created["outcome"], "completed", created)
         self.tid = created["data"]["task_id"]
         self.folder = self.ctx.vault.tasks / self.tid
@@ -42,7 +42,7 @@ class TaskEdits(unittest.TestCase):
         rel = str(path.relative_to(self.folder))
         if sha is None:
             sha = sha256_bytes(path.read_bytes())
-        return run_op(T.task_file_patch, self.ctx, self.tid, rel, sha, edits)
+        return run_op(taskfiles.task_file_patch, self.ctx, self.tid, rel, sha, edits)
 
     def reject_file(self, edits, code, *, path=None, sha=None):
         path = self.file if path is None else path
@@ -56,7 +56,7 @@ class TaskEdits(unittest.TestCase):
     def update(self, changes, sha=None):
         if sha is None:
             sha = sha256_bytes(self.card_path.read_bytes())
-        return run_op(T.task_update, self.ctx, self.tid, sha, changes)
+        return run_op(taskcard.task_update, self.ctx, self.tid, sha, changes)
 
     def reject_update(self, changes, code, sha=None):
         before = self.card_path.read_bytes()
@@ -104,7 +104,7 @@ class TaskEdits(unittest.TestCase):
             self.reject_file([edit(1, 2, "x")], "protected_object", path=path)
         for rel in ["../sibling.md", str(self.file.resolve())]:
             before = self.file.read_bytes()
-            result = run_op(T.task_file_patch, self.ctx, self.tid, rel, sha256_bytes(before),
+            result = run_op(taskfiles.task_file_patch, self.ctx, self.tid, rel, sha256_bytes(before),
                             [edit(1, 2, "x")])
             self.assertEqual(result["error"]["code"], "path_forbidden")
             self.assertEqual(self.file.read_bytes(), before)
@@ -128,7 +128,7 @@ class TaskEdits(unittest.TestCase):
         for raw, expected in [(b"a\n", b"a\nx"), (b"a", b"a\nx"), (b"", b"x")]:
             with self.subTest(raw=raw):
                 self.file.write_bytes(raw)
-                read = run_op(T.task_file_read, self.ctx, self.tid, self.file.name)["data"]
+                read = run_op(taskfiles.task_file_read, self.ctx, self.tid, self.file.name)["data"]
                 eof = read["line_count"] + 1
                 result = self.patch_file([edit(eof, eof, "x")], sha=read["sha256"])
                 self.assertEqual(result["outcome"], "completed")
@@ -141,16 +141,16 @@ class TaskEdits(unittest.TestCase):
             self.reject_file([edit(1, 2, "x")], "unsupported_format", path=path)
 
     def test_10_size_and_unchanged(self):
-        with patch.object(T, "MAX_TASK_FILE", len(self.file.read_bytes())):
+        with patch.object(taskfiles, "MAX_TASK_FILE", len(self.file.read_bytes())):
             self.reject_file([edit(4, 4, "x")], "limit_exceeded")
         self.reject_file([edit(2, 3, "b")], "invalid_argument")
 
     def test_11_result_warning(self):
         sha = sha256_bytes(self.card_path.read_bytes())
-        result = run_op(T.result_update, self.ctx, self.tid, sha, self.file.name, [], [])
+        result = run_op(results.result_update, self.ctx, self.tid, sha, self.file.name, [], [])
         self.assertEqual(result["outcome"], "completed", result)
         changed = self.patch_file([edit(2, 3, "x")])
-        replaced = run_op(T.task_file_replace, self.ctx, self.tid, self.file.name,
+        replaced = run_op(taskfiles.task_file_replace, self.ctx, self.tid, self.file.name,
                           changed["data"]["sha256"], "new")
         self.assertEqual(changed["warnings"], replaced["warnings"])
         self.assertIn("result_update", changed["warnings"][0])
@@ -159,12 +159,12 @@ class TaskEdits(unittest.TestCase):
         for text in ["a\n\nb\n", "a\n\nb", ""]:
             lines = split_lines(text)
             self.file.write_bytes(text.encode())
-            read = run_op(T.task_file_read, self.ctx, self.tid, self.file.name)["data"]
+            read = run_op(taskfiles.task_file_read, self.ctx, self.tid, self.file.name)["data"]
             self.assertEqual(read["total_lines"], len(text.split("\n")))
             self.assertEqual(read["line_count"], len(lines))
             for k, line in enumerate(lines, 1):
                 self.file.write_bytes(text.encode())
-                read = run_op(T.task_file_read, self.ctx, self.tid, self.file.name,
+                read = run_op(taskfiles.task_file_read, self.ctx, self.tid, self.file.name,
                               {"start_line": k, "end_line": k})["data"]
                 self.assertEqual(read["text"], line.rstrip("\n"))
                 result = self.patch_file([edit(k, k + 1, "X\n")], sha=read["sha256"])
@@ -180,7 +180,7 @@ class TaskEdits(unittest.TestCase):
 
     def test_14_append_preserves_confirmation(self):
         plan = Card(self.card_path.read_text(encoding="utf-8")).plan_sha256
-        confirmed = run_op(T.task_confirm, self.ctx, self.tid, "план", plan, "Подтверждаю")
+        confirmed = run_op(taskcard.task_confirm, self.ctx, self.tid, "план", plan, "Подтверждаю")
         result = self.update([{"section": PROGRESS, "append": "\nЗавершено\n"}],
                              confirmed["data"]["card_sha256"])
         self.assertEqual(result["data"]["applied"], [{"section": PROGRESS, "action": "appended"}])
@@ -190,12 +190,12 @@ class TaskEdits(unittest.TestCase):
         self.assertTrue(card.plan_confirmed(card.confirmations[0]))
         self.reject_update([{"section": PROGRESS, "append": "Ещё"},
                             {"section": "Цель", "content": "Иная"}], "operation_incomplete")
-        with patch.object(T, "MAX_CARD", len(self.card_path.read_bytes())):
+        with patch.object(taskcard, "MAX_CARD", len(self.card_path.read_bytes())):
             self.reject_update([{"section": PROGRESS, "append": "Ещё"}], "limit_exceeded")
-        write = T.write_card
+        write = taskcard.write_card
         def wrong_plan(path, text):
             return write(path, text.replace("Готовый отчёт", "Другой план") if "Ещё" in text else text)
-        with patch.object(T, "write_card", side_effect=wrong_plan):
+        with patch.object(taskcard, "write_card", side_effect=wrong_plan):
             self.reject_update([{"section": PROGRESS, "append": "Ещё"}], "operation_incomplete")
 
     def test_15_append_scope(self):
@@ -222,7 +222,7 @@ class TaskEdits(unittest.TestCase):
             self.assertEqual(card.section(section).rstrip("\n"), f"## {section}\n\nЗапись")
 
     def test_patch_receipt_reuse_and_conflict(self):
-        read = run_op(T.task_file_read, self.ctx, self.tid, self.file.name,
+        read = run_op(taskfiles.task_file_read, self.ctx, self.tid, self.file.name,
                       {"start_line": 2, "end_line": 2})
         self.assertEqual(read["data"]["text"], "b")
         first = self.patch_file([edit(2, 3, "B\n")], sha=read["data"]["sha256"])

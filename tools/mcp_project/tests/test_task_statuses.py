@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from testsupport.paths import vault_rules
-from wikicore.areas.tasks import taskarchive as A, taskops as T, taskstatus as S
+from wikicore.areas.tasks import (
+    taskarchive as A, taskstatus as S, results, taskcard, taskfiles, taskstate,
+)
 from wikicore.base.errors import run_op
 from wikicore.areas.wiki.project_base import Ctx
 from wikicore.formats.taskmodel import CARD_NAME, SEC_STATUS, Card
@@ -40,11 +42,11 @@ class StatusTests(unittest.TestCase):
         return Card(self.p.read_bytes().decode())
 
     def change(self, *args):
-        return self.ok(T.task_set_status, self.tid, self.card().sha256, *args)
+        return self.ok(taskcard.task_set_status, self.tid, self.card().sha256, *args)
 
     def reject(self, *args):
         before = self.p.read_bytes()
-        r = run_op(T.task_set_status, self.ctx, self.tid, self.card().sha256, *args)
+        r = run_op(taskcard.task_set_status, self.ctx, self.tid, self.card().sha256, *args)
         self.assertEqual(r["outcome"], "not_applied", r)
         self.assertEqual(before, self.p.read_bytes())
         return r["error"]["message"]
@@ -71,18 +73,18 @@ class StatusTests(unittest.TestCase):
     def test_versions(self):
         for schema in (1, 2):
             tid = self.old(schema, schema)
-            self.assertIsNone(self.ok(T.task_status, tid)["status"])
-            self.ok(T.task_update, tid, self.card().sha256,
+            self.assertIsNone(self.ok(taskstate.task_status, tid)["status"])
+            self.ok(taskcard.task_update, tid, self.card().sha256,
                     [{"section": A.STATE, "content": "Шаг"}])
             if schema == 2:
-                self.ok(T.task_decision_add, tid, self.card().sha256, "Выбор", "Да", "Причина")
-                archive = self.ok(T.task_archive_read, tid, ["Р1"], 1)
-            self.ok(T.task_confirm, tid, "План", self.card().plan_sha256, "Да")
+                self.ok(taskcard.task_decision_add, tid, self.card().sha256, "Выбор", "Да", "Причина")
+                archive = self.ok(taskcard.task_archive_read, tid, ["Р1"], 1)
+            self.ok(taskcard.task_confirm, tid, "План", self.card().plan_sha256, "Да")
             result = self.p.with_name("result.md")
             result.write_bytes(b"ready")
-            data = self.ok(T.result_update, tid, self.card().sha256, result.name, [], [])
+            data = self.ok(results.result_update, tid, self.card().sha256, result.name, [], [])
             self.reject(S.DONE, {"outcome": "Готово"})
-            self.ok(T.result_accept, tid, data["content_sha256"], "Всё", "Принимаю")
+            self.ok(results.result_accept, tid, data["content_sha256"], "Всё", "Принимаю")
             before = self.card()
             result.write_bytes(b"edited")
             self.reject(S.DONE, {"outcome": "Готово"})
@@ -98,12 +100,12 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(before.confirmations, after.confirmations)
             self.assertEqual(before.result, after.result)
             if schema == 2:
-                current = self.ok(T.task_archive_read, tid, ["Р1"], 1)
+                current = self.ok(taskcard.task_archive_read, tid, ["Р1"], 1)
                 for key in ("decisions", "journal"):
                     self.assertEqual(archive[key], current[key])
             for opts in ({}, {"mode": "resume"}, {"sections": [A.STATE]}):
-                self.assertEqual(self.ok(T.task_read, tid, **opts)["status"], S.ACTIVE)
-            status = self.ok(T.task_status, tid)
+                self.assertEqual(self.ok(taskstate.task_read, tid, **opts)["status"], S.ACTIVE)
+            status = self.ok(taskstate.task_status, tid)
             self.assertEqual(len(status["status_history"]), 3)
             self.assertEqual(status["status_history"][-1]["owner_statement"], "Продолжай")
             self.assertTrue(all(c["current"] for c in status["confirmations"]))
@@ -129,17 +131,17 @@ class StatusTests(unittest.TestCase):
                              "2027-01-01")
 
     def test_create_protection_and_race(self):
-        r = run_op(T.task_create, self.ctx, "Тест", "")
+        r = run_op(taskcard.task_create, self.ctx, "Тест", "")
         self.assertIn("next_step", r["error"]["message"])
-        self.assertEqual(run_op(T.task_create, self.ctx, "Тест", "## " + SEC_STATUS, "X")
+        self.assertEqual(run_op(taskcard.task_create, self.ctx, "Тест", "## " + SEC_STATUS, "X")
                          ["outcome"], "not_applied")
-        task = self.ok(T.task_create, "Тест", "## Уровень\nL1", "План")
+        task = self.ok(taskcard.task_create, "Тест", "## Уровень\nL1", "План")
         tid, sha = task["task_id"], task["card_sha256"]
         self.assertEqual(task["status"], S.ACTIVE)
-        r = run_op(T.task_update, self.ctx, tid, sha, [{"section": SEC_STATUS, "content": None}])
+        r = run_op(taskcard.task_update, self.ctx, tid, sha, [{"section": SEC_STATUS, "content": None}])
         self.assertEqual(r["outcome"], "not_applied")
         with ThreadPoolExecutor(2) as pool:
-            writes = list(pool.map(lambda x: run_op(T.task_set_status, self.ctx, tid, sha,
+            writes = list(pool.map(lambda x: run_op(taskcard.task_set_status, self.ctx, tid, sha,
                                                     S.DONE, {"outcome": x}), ["А", "Б"]))
         self.assertCountEqual([w.get("error", {}).get("code") for w in writes],
                               [None, "version_conflict"])
@@ -149,9 +151,9 @@ class StatusTests(unittest.TestCase):
         with patch("wikicore.base.fsutil.os.replace", side_effect=OSError("test")):
             self.reject(S.ACTIVE, {"next_step": "План"})
         before = self.p.read_bytes()
-        for fn, args in [(T.task_file_create, ("X",)),
-                         (T.task_file_replace, (self.card().sha256, "X")),
-                         (T.task_file_patch, (self.card().sha256,
+        for fn, args in [(taskfiles.task_file_create, ("X",)),
+                         (taskfiles.task_file_replace, (self.card().sha256, "X")),
+                         (taskfiles.task_file_patch, (self.card().sha256,
                                               [{"start_line": 1, "end_line": 2, "new_text": "X"}]))]:
             r = run_op(fn, self.ctx, self.tid, CARD_NAME, *args)
             self.assertEqual(r["outcome"], "not_applied", r)
@@ -165,19 +167,19 @@ class StatusTests(unittest.TestCase):
         c = self.old(3)
         broken = self.old(4)
         self.p.write_bytes(b"\xff")
-        data = self.ok(T.task_list)
+        data = self.ok(taskcard.task_list)
         self.assertEqual([r["task_id"] for r in data["tasks"]], [b, a])
         self.assertEqual(data["unreadable"][0]["task_id"], broken)
         self.assertEqual(data["without_status_count"], 1)
         self.assertEqual(sum(data["counts"].values()), 2)
-        self.assertEqual(self.ok(T.task_list, without_status=True)["tasks"][0]["task_id"], c)
-        rows = self.ok(T.task_list, [S.LATER, S.WAITING], title="2 тЕсТ", due_only=True)["tasks"]
+        self.assertEqual(self.ok(taskcard.task_list, without_status=True)["tasks"][0]["task_id"], c)
+        rows = self.ok(taskcard.task_list, [S.LATER, S.WAITING], title="2 тЕсТ", due_only=True)["tasks"]
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["due"])
         with patch.object(S, "READ_LIMIT_CHARS", 1):
             offset, ids = 0, []
             while offset is not None:
-                page = self.ok(T.task_list, all_statuses=True, offset=offset)
+                page = self.ok(taskcard.task_list, all_statuses=True, offset=offset)
                 ids.extend(r["task_id"] for r in page["tasks"] + page["unreadable"])
                 offset = page["next_offset"]
             self.assertEqual(ids, [b, a, c, broken])

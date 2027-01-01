@@ -16,6 +16,13 @@ from wikicore.formats.lintrules import Rules, is_wiki_page_name, load_rules
 from wikicore.base.paths import Vault, filename_key
 
 READ_LIMIT_CHARS = 32000
+OK_VERDICTS = ("passed", "passed_with_notes")
+
+
+def sha_arg(v, where: str) -> str:
+    if not isinstance(v, str) or len(v) != 64 or any(c not in "0123456789abcdef" for c in v):
+        raise OpError("invalid_argument", f"{where}: ожидался SHA-256 (64 строчные hex-цифры)")
+    return v
 
 
 class Ctx:

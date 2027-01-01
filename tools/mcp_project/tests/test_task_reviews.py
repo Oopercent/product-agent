@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastmcp import Client
 from mcp_project.project_server import build_server
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import results, taskstate
 from wikicore.base.errors import run_op
 from wikicore.base.fsutil import sha256_bytes
 from wikicore.areas.checks.reviewlog import append
@@ -102,11 +102,11 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
     def test_list_contents_and_hashes(self):
         before = self.card_path.read_bytes()
         card_sha, plan_sha = self.card().sha256, self.card().plan_sha256
-        r = run_op(taskops.task_read, self.ctx, TID)
+        r = run_op(taskstate.task_read, self.ctx, TID)
         self.assertEqual(r["data"]["reviews"], [])
         self.assertIsNone(r["data"]["reviews_problem"])
         self.write_reviews()
-        r = run_op(taskops.task_read, self.ctx, TID)
+        r = run_op(taskstate.task_read, self.ctx, TID)
         self.assertEqual(r["outcome"], "completed", r)
         self.assertEqual(self.card_path.read_bytes(), before)
         self.assertEqual((r["data"]["card_sha256"], r["data"]["plan_sha256"]),
@@ -135,21 +135,21 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("без отметки владельца" in w and "RV-20261120-001" in w
                             for w in r["warnings"]))
         # task_status возвращает тот же список
-        s = run_op(taskops.task_status, self.ctx, TID)
+        s = run_op(taskstate.task_status, self.ctx, TID)
         self.assertEqual(s["data"]["reviews"], r["data"]["reviews"])
 
     def test_append_leaves_acceptance_and_review_on_previous_version(self):
         self.write_reviews()
-        accepted = run_op(taskops.result_accept, self.ctx, TID, self.content_sha,
+        accepted = run_op(results.result_accept, self.ctx, TID, self.content_sha,
                           "комплект", "Принимаю тестовый комплект")
-        status = run_op(taskops.task_status, self.ctx, TID)["data"]
+        status = run_op(taskstate.task_status, self.ctx, TID)["data"]
         self.assertTrue(status["result"]["accepted_current_version"])
         self.assertEqual(set(status["checks"]), {"unknown_paid_outcomes"})
         history = self.journal.read_bytes()
-        added = run_op(taskops.result_add_attachment, self.ctx, TID,
+        added = run_op(results.result_add_attachment, self.ctx, TID,
                        accepted["data"]["card_sha256"], "draft.md")
         self.assertEqual(added["outcome"], "completed", added)
-        status = run_op(taskops.task_status, self.ctx, TID)["data"]
+        status = run_op(taskstate.task_status, self.ctx, TID)["data"]
         self.assertNotEqual(status["result"]["content_sha256"], self.content_sha)
         self.assertFalse(status["result"]["accepted_current_version"])
         self.assertEqual(self.card().confirmations[-1], accepted["data"]["acceptance"])
@@ -163,36 +163,36 @@ class TaskReviewsTests(unittest.IsolatedAsyncioTestCase):
         text = self.card_path.read_text(encoding="utf-8").replace("ЦЕЛЬ", "НОВАЯ ЦЕЛЬ")
         self.card_path.write_text(text, encoding="utf-8", newline="")
         items = {i["review_id"]: i for i in
-                 run_op(taskops.task_read, self.ctx, TID)["data"]["reviews"]}
+                 run_op(taskstate.task_read, self.ctx, TID)["data"]["reviews"]}
         self.assertFalse(items["RV-20261101-001"]["materials_current"])
         so = {m["kind"]: m["current"] for m in items["RV-20261120-001"]["materials"]}
         self.assertEqual(so, {"plan": False, "task_file": False})
         self.assertTrue(items["RV-20261102-001"]["materials_current"])
         (self.td / "result.md").write_text("изменён\n", encoding="utf-8", newline="")
         items = {i["review_id"]: i for i in
-                 run_op(taskops.task_read, self.ctx, TID)["data"]["reviews"]}
+                 run_op(taskstate.task_read, self.ctx, TID)["data"]["reviews"]}
         self.assertFalse(items["RV-20261102-001"]["materials_current"])
 
     def test_damaged_journal_does_not_block(self):
         self.write_reviews()
         data = self.journal.read_bytes()
         self.journal.write_bytes(data + b"{broken\n")
-        for fn in (taskops.task_read, taskops.task_status):
+        for fn in (taskstate.task_read, taskstate.task_status):
             r = run_op(fn, self.ctx, TID)
             self.assertEqual(r["outcome"], "completed", r)
             self.assertEqual(r["data"]["reviews"], [])
             self.assertIn("повреждён", r["data"]["reviews_problem"])
             self.assertTrue(any("список проверок задачи недоступен" in w for w in r["warnings"]))
         self.journal.write_bytes(b"\xff\xfe")
-        r = run_op(taskops.task_read, self.ctx, TID)
+        r = run_op(taskstate.task_read, self.ctx, TID)
         self.assertEqual(r["data"]["reviews"], [])
         self.assertTrue(r["data"]["reviews_problem"])
 
     def test_read_does_not_write_journal(self):
         self.write_reviews()
         before = self.journal.read_bytes()
-        run_op(taskops.task_read, self.ctx, TID)
-        run_op(taskops.task_status, self.ctx, TID)
+        run_op(taskstate.task_read, self.ctx, TID)
+        run_op(taskstate.task_status, self.ctx, TID)
         self.assertEqual(self.journal.read_bytes(), before)
 
     async def test_mcp_read_late_section_and_continue_at_same_version(self):

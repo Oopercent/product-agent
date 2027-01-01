@@ -3,11 +3,12 @@ import json
 import unittest
 from unittest.mock import patch
 
-from test_source_updates import SourceFixture, SUM, W, A, op, run_lint, sha256_file
+from test_source_updates import SourceFixture, SUM, A, op, run_lint, sha256_file
 from wikicore.areas.conversion.conversion import save_state, state_dir, provenance_header
 from wikicore.areas.conversion.convertresponse import compact_convert
 from wikicore.areas.conversion.graphicsblocks import make_block
 from wikicore.formats.ledger import parse_sources
+from wikicore.areas.wiki import ingest, pageread, pagewrite
 from wikicore.areas.wiki.wikilog import write_sources
 
 
@@ -42,11 +43,11 @@ class PairFixture(SourceFixture):
         self.assertIn('ingest', data['approved_message'])
         self.assertEqual(before, self.target.read_bytes())
         self.assertEqual(before, self.base.read_bytes())
-        return self.ok(op(W.ingest_begin, self.ctx, self.sources(data['outputs'])))
+        return self.ok(op(ingest.ingest_begin, self.ctx, self.sources(data['outputs'])))
 
     def finish(self, iid):
-        self.ok(op(W.ingest_finish, self.ctx, iid))
-        read = self.ok(op(W.wiki_page_read, self.ctx, self.name))
+        self.ok(op(ingest.ingest_finish, self.ctx, iid))
+        read = self.ok(op(pageread.wiki_page_read, self.ctx, self.name))
         self.assertTrue(read['approval_check']['success'])
         lint = run_lint(self.root, self.ctx.rules, ingest_id=iid)
         self.assertFalse([f for f in lint.findings if f['severity'] == 'error'])
@@ -55,7 +56,7 @@ class PairFixture(SourceFixture):
         info, = data['approved_pages']
         self.assertEqual(info['page'], 'wiki/'+self.name)
         self.assertEqual(info['missing_citations'][0]['excerpt'], 'Прежняя версия')
-        refused = op(W.ingest_finish, self.ctx, data['ingest_id'])
+        refused = op(ingest.ingest_finish, self.ctx, data['ingest_id'])
         self.assertEqual(refused['error']['code'], 'operation_incomplete')
         self.assertIn(info, refused['error']['object'])
 
@@ -91,7 +92,7 @@ class PdfTests(PairFixture):
         data = self.ok(self.convert())
         self.assertEqual(data['approved_pages'], first['approved_pages'])
         self.assertEqual(self.ok(self.convert())['approved_pages'], first['approved_pages'])
-        self.missing(self.ok(op(W.ingest_begin, self.ctx, self.sources(data['outputs']))))
+        self.missing(self.ok(op(ingest.ingest_begin, self.ctx, self.sources(data['outputs']))))
 
     def test_redescribe(self):
         self.definition()
@@ -135,7 +136,7 @@ class EpubTests(PairFixture):
         self.missing(data)
         iid = data['ingest_id']
         new = 'raw/book/next.md'
-        page = self.ok(op(W.wiki_page_create, self.ctx, iid, 'SUM', 'next',
+        page = self.ok(op(pagewrite.wiki_page_create, self.ctx, iid, 'SUM', 'next',
                           SUM.format(src=new).replace('Текст.', 'Новая версия.')))['page']
         sha = sha256_file(self.target)
         text = self.target.read_text(encoding='utf8').replace(self.old, new)

@@ -6,9 +6,17 @@ import re
 from urllib.parse import unquote
 
 from wikicore.areas.conversion.conversion import load_state, portable_header
-from wikicore.base.fsutil import sha256_bytes
-from wikicore.formats.ledger import ingest_states, parse_log
+from wikicore.base.fsutil import sha256_bytes, sha256_file
+from wikicore.formats.ledger import file_sha_or_none, ingest_states, parse_log, parse_sources
 from wikicore.base.paths import Vault
+from wikicore.base.errors import OpError
+from wikicore.formats import catalog
+from wikicore.formats.markdown import as_list
+
+from .pagewrite import load_for_write, validate_new
+from .project_base import write_page
+from .wikicatalog import existing_stems, rebuild_catalog
+from .wikilog import append_records, write_sources
 
 
 current = ContextVar("removal", default=None)
@@ -101,3 +109,101 @@ def missing(root, entries, deleted=(), snapshot: Snapshot | None = None):
             if set(members(root, rel, entries, snapshot, pairs)) & entries.keys():
                 absent.add(rel)
     return sorted(absent)
+
+
+def source_remove(res, ctx, path, changes=None, owner_statement=None, choices=None):
+    """Preflight every affected page before making any change."""
+    p = ctx.vault.resolve_vault_rel(path, [ctx.vault.raw])
+    path = ctx.vault.rel(p)
+    with ctx.wiki_lock():
+        if p.exists():
+            raise OpError("invalid_argument", "Документ ещё существует", path)
+        st = ctx.log_state()
+        entries, errors = parse_sources(ctx.sources_path)
+        files, authors = current.get() or (members(ctx.vault.root, path, entries), {})
+        removed = set(files)
+        registered = removed.intersection(entries)
+        if errors or not registered:
+            raise OpError("operation_incomplete", "Проверьте регистрацию в SOURCES.md", path)
+        if any(not i.finished and not i.cancelled and any(s["path"] in removed for s in i.sources)
+               for i in ingest_states(st).values()):
+            raise OpError("operation_incomplete", "Сначала завершите ingest")
+        build = catalog.build(ctx.wiki, ctx.rules)
+        deleted, required, protected = set(), {}, []
+        for name, page in build.parsed.items():
+            if not page:
+                raise OpError("invalid_content", "Не удалось разобрать страницу", name)
+        # A summary can itself be the sole basis of another page.
+        while True:
+            targets = {n[:-3] for n in deleted}
+            cascade = set()
+            for name, page in build.parsed.items():
+                refs = {s.removeprefix("wiki/").removesuffix(".md") if s.startswith("wiki/") else
+                        s.removesuffix(".md") if not s.startswith("raw/") else s
+                        for s in as_list(page.meta.get("sources"))}
+                if refs and refs <= targets | removed and page.meta.get("status") != "approved":
+                    cascade.add(name)
+            if cascade <= deleted:
+                break
+            deleted.update(cascade)
+        for name, page in build.parsed.items():
+            if name in deleted:
+                continue
+            places = [i for i, line in enumerate(build.texts[name].splitlines(), 1)
+                      if any(t in line for t in targets | removed)]
+            if page.meta.get("status") == "approved":
+                if places:
+                    protected.append(name)
+            elif places or removed.intersection(as_list(page.meta.get("sources"))):
+                required[name] = dict(page=name, lines=places, expected_sha256=build.page_sha[name])
+        res.data.update(deleted_pages=sorted(deleted), required=list(required.values()),
+                        protected=protected, preview=True, files=sorted(files), authors=authors)
+        if changes == []:
+            return
+        if authors and (not isinstance(owner_statement, str) or not owner_statement.strip()):
+            raise OpError("confirmation_required", "Подтвердите удаление чужой версии в owner_statement", authors)
+        if required and changes is None:
+            return
+        updates = {ctx.page_name(c["page"]): c for c in changes or []}
+        if set(updates) != set(required) or len(updates) != len(changes or []):
+            raise OpError("operation_incomplete", "Исправьте все перечисленные страницы и ссылки")
+        for name, item in updates.items():
+            load_for_write(ctx, name, item["expected_sha256"])
+            text = item["content"]
+            page = validate_new(ctx, name, text, existing_stems(ctx) - targets)
+            if removed.intersection(as_list(page.meta.get("sources"))) or any(t in text for t in targets | removed):
+                raise OpError("invalid_content", "Осталась ссылка на удаляемое знание", name)
+        for name in deleted | set(updates):
+            if file_sha_or_none(ctx.page_path(name)) != build.page_sha[name]:
+                raise OpError("version_conflict", "Страница изменилась", name)
+        pending = {}
+        for rel, expected in files.items():
+            target = ctx.vault.resolve_vault_rel(rel, [ctx.vault.raw])
+            if target.exists():
+                digest = sha256_file(target)
+                if rel == path or (expected and digest != expected):
+                    raise OpError("version_conflict", "Файл изменён, удаление остановлено", rel)
+                pending[target] = digest
+        record = dict(type="source_remove", original=path, files=sorted(files),
+                      max_number=catalog.max_number(ctx.wiki), deleted=sorted(deleted),
+                      updated=sorted(updates), owner_statement=owner_statement)
+        hashes = {rel: entries[rel]["sha256"] for rel in sorted(registered)}
+        primary = path if path in hashes else min(hashes)
+        record.update(path=primary, source_sha256=hashes[primary], removed_sources=hashes)
+        append_records(ctx.log_path, st, [record], heading="Удаление знаний", atomic=True)
+        res.done("запись удаления")
+        for name, item in updates.items():
+            write_page(ctx, res, st, name, build.page_sha[name], item["content"].encode(),
+                       dict(source_remove=path))
+        for name in sorted(deleted):
+            ctx.page_path(name).unlink()
+        for target, digest in pending.items():
+            if file_sha_or_none(target) != digest:
+                raise OpError("version_conflict", "Файл изменён во время удаления", ctx.vault.rel(target))
+            target.unlink()
+        for rel in registered:
+            del entries[rel]
+        write_sources(ctx.sources_path, entries)
+        rebuild_catalog(ctx, st, res, "удаление знаний")
+        res.data["preview"] = False
+        res.done("обновление страниц и каталога")

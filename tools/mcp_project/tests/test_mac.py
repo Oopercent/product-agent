@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from testsupport.paths import vault_rules
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import calculations, taskbase, taskfiles
 from wikicore.formats import catalog
 from wikicore.formats.attachments import AttachmentResolver
 from wikicore.base.config import abs_path as _abs_path
@@ -19,7 +19,7 @@ from wikicore.base.errors import run_op
 from wikicore.base.fsutil import sha256_file
 from wikicore.areas.wiki.wikilog import write_sources
 from wikicore.areas.wiki.project_base import Ctx
-from wikicore.areas.wiki.wikiops import source_scan
+from wikicore.areas.wiki.sources import source_scan
 
 
 class MacTests(unittest.TestCase):
@@ -50,14 +50,14 @@ class MacTests(unittest.TestCase):
     def test_protection(self):
         with patch.object(sys, "platform", "darwin"):
             for name in ("TaSk_CaRd.md", "HANDOFF.MD", "CALC_Records/file"):
-                self.assertTrue(taskops.protected_rel(name))
+                self.assertTrue(taskbase.protected_rel(name))
             card = SimpleNamespace(result={"files": [{"relative_name": "Документ.md"}]})
-            self.assertTrue(taskops._result_file_warning(card, "ДОКУМЕНТ.MD"))
+            self.assertTrue(taskfiles._result_file_warning(card, "ДОКУМЕНТ.MD"))
 
     def test_posix(self):
         with patch.object(os, "name", "posix"), patch.object(os, "killpg", create=True) as kill, \
                 patch.object(signal, "SIGKILL", 9, create=True):
-            taskops._kill_tree(Mock(pid=1234))
+            calculations._kill_tree(Mock(pid=1234))
             kill.assert_called_once_with(1234, 9)
         with patch.dict(os.environ, AGENT_ROOT=str(Path.cwd())):
             self.assertEqual(_abs_path("%AGENT_ROOT%", "root"), str(Path.cwd()))
@@ -71,7 +71,7 @@ class MacTests(unittest.TestCase):
         with subprocess.Popen([sys.executable, "-c", parent], cwd=root, stdout=subprocess.PIPE,
                               start_new_session=True) as proc:
             self.assertEqual(proc.stdout.readline(), b"started\n")
-            self.assertEqual(taskops._wait_calc(proc, 0.1)[0], "timeout")
+            self.assertEqual(calculations._wait_calc(proc, 0.1)[0], "timeout")
             time.sleep(1.2)
             self.assertFalse((root / "alive").exists())
 

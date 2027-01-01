@@ -20,10 +20,10 @@ from mcp_checker import checker_server
 from mcp_project import project_server
 from wikicore.areas.wiki import wikilog
 from wikicore.areas.checks import reviewlog
-from wikicore.areas.wiki import approval, wikiops
+from wikicore.areas.wiki import approval, removal
 from wikicore.areas.checks import checkops
 from wikicore.formats import journal
-from wikicore.areas.tasks import taskops
+from wikicore.areas.tasks import publishing, taskcard
 from wikicore.entry import team
 from wikicore.entry.mcpserver import OperationServer
 from wikicore.entry.operations import READ, WIKI
@@ -328,7 +328,7 @@ class Team(unittest.TestCase):
         cases = [
             (approval, "decision_create", ("text",)),
             (approval, "decision_supersede", ("id", "sha", "text")),
-            (taskops, "result_publish", ("id", "sha", [])),
+            (publishing, "result_publish", ("id", "sha", [])),
         ]
         for module, name, args in cases:
             path = root / "raw" / (name + ".md")
@@ -353,7 +353,7 @@ class Team(unittest.TestCase):
     def test_check_before_transfer(self) -> None:
         offline = OpError("dependency_unavailable", "offline")
         with patch.object(team.Repo, "fetch", side_effect=offline), \
-                patch.object(taskops, "task_set_status", return_value={"outcome": "completed"}):
+                patch.object(taskcard, "task_set_status", return_value={"outcome": "completed"}):
             self.call("First", "task_set_status", "id", "sha", "В работе", {})
             reply = self.call("First", "task_set_status", "id", "sha", "Готова к передаче",
                               {}, error=True)
@@ -559,14 +559,13 @@ class LocalRemoval(unittest.TestCase):
             page.write_bytes(SUM.replace("raw/doc.md", ", ".join(entries)).encode())
             with patch.object(team, "Repo", side_effect=AssertionError):
                 self.assertIn("raw/book.epub", run_op(team.raw_sync, ctx)["data"]["missing"])
-                result = run_op(wikiops.source_remove, ctx, "raw/book.epub")
+                result = run_op(removal.source_remove, ctx, "raw/book.epub")
             self.assertEqual(result["outcome"], "completed", result)
             self.assertFalse(page.exists() or image.exists() or any((root / p).exists() for p in entries))
             self.assertEqual((book / "notes.md").read_bytes(), b"mine")
 
     def test_transfer(self):
         from types import SimpleNamespace
-        from wikicore.areas.tasks import taskops
         ing = SimpleNamespace(ingest_id="I", begin={"task_id": "T"}, finished=None, cancelled=True)
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             page = Path(folder) / "SUM-0001-study.md"
@@ -578,12 +577,12 @@ class LocalRemoval(unittest.TestCase):
             args = (ctx, "T", SimpleNamespace(level="L1"), dict(path=spec.name, sha256=sha256_file(spec)),
                     None, [dict(page=page.name, sha256=sha256_file(page))])
             with patch("wikicore.formats.ledger.ingest_states", return_value={"I": ing}), \
-                    patch.object(taskops, "result_file", return_value=(spec.name, sha256_file(spec))), \
-                    patch.object(taskops, "task_path", return_value=spec):
-                taskops._check_transfer(*args)
+                    patch.object(taskcard, "result_file", return_value=(spec.name, sha256_file(spec))), \
+                    patch.object(taskcard, "task_path", return_value=spec):
+                taskcard._check_transfer(*args)
                 ing.cancelled = None
                 with self.assertRaises(OpError) as err:
-                    taskops._check_transfer(*args)
+                    taskcard._check_transfer(*args)
                 self.assertEqual(err.exception.code, "operation_incomplete")
 
     def test_collision(self):
@@ -635,12 +634,12 @@ class LocalRemoval(unittest.TestCase):
         reply = run_op(approval.wiki_page_approve, ctx, approved.name, sha256_file(approved), text, "Approve")
         self.assertEqual(reply["outcome"], "completed", reply)
         digest = sha256_file(approved)
-        preview = run_op(wikiops.source_remove, ctx, "raw/doc.md")
+        preview = run_op(removal.source_remove, ctx, "raw/doc.md")
         self.assertTrue(preview["data"]["preview"])
         self.assertTrue(single.exists())
         update, = preview["data"]["required"]
         update["content"] = SUM.replace("doc.md", "other.md")
-        reply = run_op(wikiops.source_remove, ctx, "raw/doc.md", [update], "Remove")
+        reply = run_op(removal.source_remove, ctx, "raw/doc.md", [update], "Remove")
         self.assertEqual(reply["outcome"], "completed", reply)
         self.assertFalse(single.exists())
         self.assertEqual(digest, sha256_file(approved))
