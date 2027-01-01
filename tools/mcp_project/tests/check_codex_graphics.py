@@ -171,10 +171,10 @@ def run(scope: Path, items: list[dict], home: Path, port: int, mock: Mock):
     start = len(mock.requests)
     from dataclasses import replace
 
-    from wikicore.areas.conversion import graphicsprovider as GP
-    real = GP.graphics_profile()
+    from wikicore.areas.conversion import graphicsrequest as GR
+    real = GR.graphics_profile()
     profile = replace(real, name="check-graphics", config_overrides=provider)
-    with patch.object(GP, "graphics_profile", return_value=profile):
+    with patch.object(GR, "graphics_profile", return_value=profile):
         result = request_batch(scope, items, "gpt-6.3-astra", options=options(home))
     return result, mock.requests[start:]
 
