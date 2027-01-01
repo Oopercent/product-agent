@@ -1,4 +1,4 @@
-"""Resolve conversion outputs from receipts, ingest provenance and portable copies."""
+"""Удаление знаний об источнике и поиск связанных файлов конвертации."""
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass

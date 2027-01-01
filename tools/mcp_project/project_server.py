@@ -44,16 +44,13 @@ def make_ctx(cfg_path: Path | None = None, *, post=None) -> Ctx:
 
 
 def build_server(ctx: Ctx):
-    from wikicore.entry.mcpserver import OperationServer
-
     try:
-        from wikicore.areas.wiki import approval  # noqa: F401
-        from wikicore.areas.tasks import taskcard  # noqa: F401
-    except ImportError:
+        from mcp_project import wiki_tools, approval_tools, learn_tools, task_tools
+        from wikicore.entry.mcpserver import OperationServer
+    except Exception:
         logging.getLogger(__name__).exception(
-            "Не удалось загрузить обязательные модули approval/taskops; запуск сервера отменён")
+            "Не удалось загрузить модули операций; запуск сервера отменён")
         raise SystemExit(1) from None
-    from mcp_project import approval_tools, learn_tools, task_tools, wiki_tools
 
     server = OperationServer("product-agent-project", instructions=INSTRUCTIONS, ctx=ctx)
     wiki_tools.register(server.tool, ctx)
@@ -65,8 +62,8 @@ def build_server(ctx: Ctx):
 
 def main() -> None:
     ctx = make_ctx()
-    from wikicore.entry import team
     server = build_server(ctx)
+    from wikicore.entry import team
     team.startup(ctx)
     server.run()
 

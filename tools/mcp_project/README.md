@@ -17,7 +17,9 @@
 py -3.13 -B launch.py machine.json project
 ```
 
-Транспорт — MCP stdio, имя FastMCP — `product-agent-project`. [Команды клиентов и окружения](../README.md). При ошибке импорта обязательных модулей approval или taskops сервер пишет причину в stderr и завершается с кодом 1.
+Транспорт — MCP stdio, имя FastMCP — `product-agent-project`.
+[Команды клиентов и окружения](../README.md).
+Если модуль операций не загружается, сервер пишет причину в stderr и завершается с кодом 1.
 
 [Зависимости и запуск](../README.md). Для расчётных скриптов нужны pandas и numpy. Для конвертации нужны также пакеты из `requirements-conversion.txt` и для EPUB — Pandoc.
 

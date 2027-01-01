@@ -1,4 +1,4 @@
-"""Проверки approval (решения, эталоны) и taskops (задачи, расчёты, результат, handoff).
+"""Проверки решений, эталонов, задач, расчётов, результатов и handoff.
 
 Временный корень, подставной checker; платных и сетевых вызовов нет.
 """
@@ -11,6 +11,7 @@ import builtins
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -973,40 +974,55 @@ def attachment_checks(ctx, root):
     reject("invalid_argument")
 
 
-def fail_fast_checks(ctx):
+def fail_fast_checks(ctx: Ctx) -> None:
     from mcp_project import project_server as PS
     original = builtins.__import__
-    for package, module in (("wikicore.areas.wiki", "approval"),
-                            ("wikicore.areas.tasks", "taskcard")):
+    message = "Не удалось загрузить модули операций; запуск сервера отменён"
+    declarations = ("approval_tools", "learn_tools", "task_tools", "wiki_tools")
+    modules = {
+        "mcp_project": declarations,
+        "wikicore.areas.wiki": ("approval", "ingest", "pageread", "pagewrite", "removal",
+                                "sources", "wikicatalog"),
+        "wikicore.areas.tasks": ("calculations", "handoff", "publishing", "results",
+                                 "taskcard", "taskfiles", "taskstate"),
+        "wikicore.areas.learn": ("learn",),
+        "wikicore.areas.conversion": ("convertresponse",),
+        "wikicore.entry": ("team",),
+    }
+    for package, module in ((p, m) for p, names in modules.items() for m in names):
         def missing(name, globals=None, locals=None, fromlist=(), level=0):
-            if name == package and module in fromlist:
+            if name == package and module in (fromlist or ()):
                 raise ImportError("test missing " + module)
             return original(name, globals, locals, fromlist, level)
-        with patch("builtins.__import__", side_effect=missing), \
+        with patch.dict(sys.modules), patch("builtins.__import__", missing), \
                 patch.object(PS.logging.getLogger(PS.__name__), "exception") as log:
+            # В кэше могут остаться объявления, уже загрузившие проверяемый модуль.
+            sys.modules.pop("mcp_project", None)
+            for name in declarations:
+                sys.modules.pop("mcp_project." + name, None)
             try:
                 PS.build_server(ctx)
                 exit_code = 0
             except SystemExit as e:
                 exit_code = e.code
         check("fail fast " + module, exit_code == 1 and log.call_count == 1 and
-              "approval/taskops" in log.call_args.args[0])
+              message == log.call_args.args[0])
         diagnostic = f"""import builtins, sys
 from mcp_project import project_server as PS
 original = builtins.__import__
 def missing(name, globals=None, locals=None, fromlist=(), level=0):
-    if name == {package!r} and {module!r} in fromlist:
+    if name == {package!r} and {module!r} in (fromlist or ()):
         raise ImportError('test missing {module}')
     return original(name, globals, locals, fromlist, level)
 builtins.__import__ = missing
 PS.make_ctx = lambda: None
 PS.main()
 """
-        r = calculations.subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", diagnostic],
-                             capture_output=True, text=True, encoding="utf-8", timeout=30,
-                             cwd=str(ctx.vault.root))
+        r = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", diagnostic],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           cwd=str(ctx.vault.root))
         check("fail fast process exit and stderr " + module, r.returncode == 1 and
-              "approval/taskops" in r.stderr and "test missing " + module in r.stderr and
+              message in r.stderr and "test missing " + module in r.stderr and
               not r.stdout, r.stderr)
 
 
