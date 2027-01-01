@@ -192,10 +192,10 @@ class TaskEdits(unittest.TestCase):
                             {"section": "Цель", "content": "Иная"}], "operation_incomplete")
         with patch.object(T, "MAX_CARD", len(self.card_path.read_bytes())):
             self.reject_update([{"section": PROGRESS, "append": "Ещё"}], "limit_exceeded")
-        write = T._write_card
+        write = T.write_card
         def wrong_plan(path, text):
             return write(path, text.replace("Готовый отчёт", "Другой план") if "Ещё" in text else text)
-        with patch.object(T, "_write_card", side_effect=wrong_plan):
+        with patch.object(T, "write_card", side_effect=wrong_plan):
             self.reject_update([{"section": PROGRESS, "append": "Ещё"}], "operation_incomplete")
 
     def test_15_append_scope(self):

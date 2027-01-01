@@ -359,7 +359,7 @@ def source_relink(res, ctx: Ctx, old_path, new_path, expected_sha256, choices=No
 
 # каталог
 
-def _publish_catalog(ctx, st, b, reason):
+def publish_catalog(ctx, st, b, reason):
     def record(changed, token):
         append_records(ctx.log_path, st, [{"type": "catalog", "reason": reason,
                                           "graph_sha256": sha256_bytes(b.graph_bytes),
@@ -387,7 +387,7 @@ def rebuild_catalog(ctx: Ctx, st, res, reason: str, *, ingest=False) -> dict:
         raise OpError("operation_incomplete", "ошибки модели или схем; сохранено прежнее поколение",
                       {"diagnostics": invalid, "available_generation": file_sha_or_none(ctx.wiki / "graph.json")})
     staged = ingest and bool(b.diagram_jobs or invalid or c4publish.stored(ctx.wiki).get("views"))
-    changed = [] if staged else _publish_catalog(ctx, st, b, reason)
+    changed = [] if staged else publish_catalog(ctx, st, b, reason)
     return {"graph_sha256": g_sha, "index_sha256": i_sha, "changed": changed,
             "pages": len(b.graph["pages"]), "diagnostics": b.diagnostics, "build": b,
             "staged": staged, "valid": not invalid}
@@ -408,7 +408,7 @@ def wiki_catalog_rebuild(res, ctx: Ctx):
 
 # ingest
 
-def _ingest(st, ingest_id):
+def find_ingest(st, ingest_id):
     if not isinstance(ingest_id, str) or not ingest_id:
         raise OpError("invalid_argument", "ingest_id: ожидалась строка")
     ing = ingest_states(st).get(ingest_id)
@@ -697,7 +697,7 @@ def ingest_begin(res, ctx: Ctx, sources, task_id=None, primary_path=None, contin
                 raise OpError("version_conflict", "источник изменился при начале ingest", source["path"])
         reconcile_dangling(ctx, st, res)
         states = ingest_states(st)
-        previous = _ingest(st, continues) if continues else None
+        previous = find_ingest(st, continues) if continues else None
         for active in states.values():
             if _same_request(active, want, continues, source_links, statement):
                 sourceupdate.check_registry(ctx, active, st)
@@ -754,7 +754,7 @@ def ingest_cancel(res, ctx: Ctx, ingest_id, owner_statement):
     res.plan("сверка незакрытых намерений", "фиксация отмены")
     with ctx.wiki_lock():
         st = ctx.log_state()
-        ing = _ingest(st, ingest_id)
+        ing = find_ingest(st, ingest_id)
         if ing.finished:
             raise OpError("invalid_argument", "успешно завершённый ingest отменять нельзя")
         if ing.cancelled:
@@ -782,7 +782,7 @@ def ingest_cancel(res, ctx: Ctx, ingest_id, owner_statement):
             "unknown_review_ids": [u["review_id"] for u in unknown] if unknown is not None else None}],
             heading=f"ingest {ingest_id} отменён без rollback")
         res.done("фиксация отмены")
-        ing = _ingest(st, ingest_id)
+        ing = find_ingest(st, ingest_id)
         res.data.update(_ingest_view(ctx, ing, journal=js, log=st))
     res.warn("отмена не является успешной обработкой; страницы сохранены, SOURCES не закреплялся")
     if unknown:
@@ -791,7 +791,7 @@ def ingest_cancel(res, ctx: Ctx, ingest_id, owner_statement):
 
 def ingest_status(res, ctx: Ctx, ingest_id):
     st = ctx.log_state()
-    ing = _ingest(st, ingest_id)
+    ing = find_ingest(st, ingest_id)
     js = ctx.journal()
     v = _ingest_view(ctx, ing, journal=js)
     pairs, psha = ingest_page_set(ctx.wiki, ing)
@@ -934,7 +934,7 @@ def ingest_finish(res, ctx: Ctx, ingest_id):
     with ctx.wiki_lock():
         plantuml.preflight(ctx)
         st = ctx.log_state()
-        ing = _ingest(st, ingest_id)
+        ing = find_ingest(st, ingest_id)
         if ing.cancelled:
             raise OpError("invalid_argument", "ingest отменён; продолжение — ingest_begin с continues")
         if ing.finished:
@@ -997,7 +997,7 @@ def ingest_finish(res, ctx: Ctx, ingest_id):
                     file_sha_or_none(ctx.wiki / n) != digest for n, digest in built.page_sha.items()):
                 raise OpError("version_conflict", "страницы модели изменились во время lint")
             c4publish.recover(ctx.wiki)
-            _publish_catalog(ctx, st, built, f"ingest {ingest_id}")
+            publish_catalog(ctx, st, built, f"ingest {ingest_id}")
         if file_sha_or_none(ctx.wiki / "graph.json") != cat["graph_sha256"]:
             raise OpError("version_conflict", "поколение каталога изменилось во время lint")
         ssha = sourceupdate.commit_registry(ctx, ing, st)
@@ -1329,7 +1329,7 @@ def _check_context(st, context) -> dict:
         raise OpError("invalid_argument",
                       "context: ровно одно из {ingest_id} или {review_correction}")
     if "ingest_id" in context:
-        ing = _ingest(st, context["ingest_id"])
+        ing = find_ingest(st, context["ingest_id"])
         if ing.cancelled:
             raise OpError("invalid_argument", "ingest отменён; используйте ingest_begin с continues")
         if ing.finished:
@@ -1391,7 +1391,7 @@ def _check_correction(ctx: Ctx, rc: dict, name: str, data: bytes, new_text: str)
     rc["change_sha256"] = sha256_bytes(canonical_json(ch).encode("utf-8"))
 
 
-def _validate_new(ctx: Ctx, name: str, text: str, existing: set[str]):
+def validate_new(ctx: Ctx, name: str, text: str, existing: set[str]):
     check_new_text(text, "content")
     if len(text.encode("utf-8")) > MAX_NEW_TEXT_BYTES:
         raise OpError("limit_exceeded", "страница больше 1 МиБ")
@@ -1463,7 +1463,7 @@ def wiki_page_create(res, ctx: Ctx, ingest_id, kind, slug, content):
         st = ctx.log_state()
         reconcile_dangling(ctx, st, res)
         cx = _check_context(st, {"ingest_id": ingest_id})
-        ing = _ingest(st, ingest_id)
+        ing = find_ingest(st, ingest_id)
         if kind == "SUM" and ing.begin.get("related_pages"):
             try:
                 candidate = parse_page("SUM-0000-candidate.md", content)
@@ -1489,14 +1489,14 @@ def wiki_page_create(res, ctx: Ctx, ingest_id, kind, slug, content):
                 raise OpError("limit_exceeded", "номера страниц исчерпаны")
             name = f"{kind}-{num:04d}-{slug}.md"
         stems = existing_stems(ctx) | {name[:-3]}
-        _validate_new(ctx, name, content, stems)
+        validate_new(ctx, name, content, stems)
         res.done("проверка формы")
         receipt = write_page(ctx, res, st, name, None, content.encode("utf-8"), cx)
     res.done("запись страницы")
     res.data.update(receipt)
 
 
-def _load_for_write(ctx: Ctx, page, expected_sha256) -> tuple[str, Path, bytes]:
+def load_for_write(ctx: Ctx, page, expected_sha256) -> tuple[str, Path, bytes]:
     sha_arg(expected_sha256, "expected_sha256")
     name = ctx.page_name(page)
     p = ctx.page_path(name, must_exist=True)
@@ -1526,10 +1526,10 @@ def _write_existing(res, ctx: Ctx, page, expected_sha256, context, make_text):
         cx = _check_context(st, context)
         if "review_correction" in cx:
             res.plan("запись в log", "каталог, graph, index", "скриптовый lint")
-        name, p, data = _load_for_write(ctx, page, expected_sha256)
+        name, p, data = load_for_write(ctx, page, expected_sha256)
         new_text, count = make_text(decode_utf8(data, f"wiki/{name}"))
         if new_text.encode("utf-8") == data:
-            ing = _ingest(st, cx["ingest_id"]) if "ingest_id" in cx else None
+            ing = find_ingest(st, cx["ingest_id"]) if "ingest_id" in cx else None
             if ing is None or not any(p["page"] == f"wiki/{name}"
                                       for p in ing.begin.get("related_pages", [])):
                 raise OpError("invalid_argument", "новый текст совпадает с текущим")
@@ -1540,7 +1540,7 @@ def _write_existing(res, ctx: Ctx, page, expected_sha256, context, make_text):
             res.data.update({"page": f"wiki/{name}", "sha256": sha256_bytes(data),
                              "unchanged": True, "reviewed": True})
             return
-        _validate_new(ctx, name, new_text, existing_stems(ctx))
+        validate_new(ctx, name, new_text, existing_stems(ctx))
         if "review_correction" in cx:
             _check_correction(ctx, cx["review_correction"], name, data, new_text)
         res.done("проверка формы")
@@ -1603,7 +1603,7 @@ def wiki_page_correct_batch(res, ctx: Ctx, basis, changes):
                     raise OpError("invalid_argument", "элемент changes должен быть объектом")
                 cx = _check_context(st, {"review_correction": {"basis": basis, "change": ch}})
                 rc = cx["review_correction"]
-                name, _, data = _load_for_write(ctx, ch["page"], ch["expected_sha256"])
+                name, _, data = load_for_write(ctx, ch["page"], ch["expected_sha256"])
                 if name in seen:
                     raise OpError("invalid_argument", "страница повторяется в пакете", name)
                 seen.add(name)
@@ -1616,7 +1616,7 @@ def wiki_page_correct_batch(res, ctx: Ctx, basis, changes):
                         raise OpError("invalid_argument", "change.content: ожидалась строка")
                 if new_text == old_text:
                     raise OpError("invalid_argument", "новый текст совпадает с текущим", name)
-                _validate_new(ctx, name, new_text, existing_stems(ctx))
+                validate_new(ctx, name, new_text, existing_stems(ctx))
                 _check_correction(ctx, rc, name, data, new_text)
             except OpError as e:
                 raise OpError(e.code, f"changes[{i}]: {e.message}; ничего не записано",
@@ -1708,9 +1708,9 @@ def source_remove(res, ctx, path, changes=None, owner_statement=None, choices=No
         if set(updates) != set(required) or len(updates) != len(changes or []):
             raise OpError("operation_incomplete", "Исправьте все перечисленные страницы и ссылки")
         for name, item in updates.items():
-            _load_for_write(ctx, name, item["expected_sha256"])
+            load_for_write(ctx, name, item["expected_sha256"])
             text = item["content"]
-            page = _validate_new(ctx, name, text, existing_stems(ctx) - targets)
+            page = validate_new(ctx, name, text, existing_stems(ctx) - targets)
             if removed.intersection(as_list(page.meta.get("sources"))) or any(t in text for t in targets | removed):
                 raise OpError("invalid_content", "Осталась ссылка на удаляемое знание", name)
         for name in deleted | set(updates):

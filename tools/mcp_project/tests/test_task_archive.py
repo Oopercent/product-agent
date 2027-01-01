@@ -123,7 +123,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
             self.reject(T.task_decision_change, self.sha, "Р1", "b", "q", "r")
             self.reject(T.task_update, self.sha, [{"section": A.STATE, "content": "Иное"}])
         self.assertEqual(before, self.ok(T.task_status))
-        with patch.object(T, "_write_card", side_effect=OSError("commit")):
+        with patch.object(T, "write_card", side_effect=OSError("commit")):
             result = run_op(T.task_decision_add, self.ctx, self.tid, self.sha, "b", "q", "r")
         self.assertEqual(result["outcome"], "unknown")
         self.assertEqual(result["completed_steps"], [])
@@ -132,13 +132,13 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Р2", self.reject(T.task_archive_read, ["Р2"]))
 
     def test_lost_receipt_after_commit(self):
-        write = T._write_card
+        write = T.write_card
 
         def lost_receipt(path, text):
             write(path, text)
             raise OSError("lost receipt")
 
-        with patch.object(T, "_write_card", side_effect=lost_receipt):
+        with patch.object(T, "write_card", side_effect=lost_receipt):
             result = run_op(T.task_decision_add, self.ctx, self.tid, self.sha, "Выбор", "Да", "Причина")
         self.assertEqual(result["outcome"], "unknown")
         status = self.ok(T.task_status)

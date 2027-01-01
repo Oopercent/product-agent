@@ -578,8 +578,8 @@ class LocalRemoval(unittest.TestCase):
             args = (ctx, "T", SimpleNamespace(level="L1"), dict(path=spec.name, sha256=sha256_file(spec)),
                     None, [dict(page=page.name, sha256=sha256_file(page))])
             with patch("wikicore.formats.ledger.ingest_states", return_value={"I": ing}), \
-                    patch.object(taskops, "_result_file", return_value=(spec.name, sha256_file(spec))), \
-                    patch.object(taskops, "_task_path", return_value=spec):
+                    patch.object(taskops, "result_file", return_value=(spec.name, sha256_file(spec))), \
+                    patch.object(taskops, "task_path", return_value=spec):
                 taskops._check_transfer(*args)
                 ing.cancelled = None
                 with self.assertRaises(OpError) as err:

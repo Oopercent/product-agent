@@ -50,7 +50,7 @@ class MacTests(unittest.TestCase):
     def test_protection(self):
         with patch.object(sys, "platform", "darwin"):
             for name in ("TaSk_CaRd.md", "HANDOFF.MD", "CALC_Records/file"):
-                self.assertTrue(taskops._protected_rel(name))
+                self.assertTrue(taskops.protected_rel(name))
             card = SimpleNamespace(result={"files": [{"relative_name": "Документ.md"}]})
             self.assertTrue(taskops._result_file_warning(card, "ДОКУМЕНТ.MD"))
 

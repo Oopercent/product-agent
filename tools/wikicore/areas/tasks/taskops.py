@@ -70,14 +70,14 @@ STATEMENT_NOTE = ("запись фиксирует переданную форм
 
 # общие проверки
 
-def _sha_arg(v, what: str) -> str:
+def sha_arg(v, what: str) -> str:
     if not isinstance(v, str) or not SHA_RE.match(v):
         raise OpError("invalid_argument", f"{what}: ожидался SHA-256 (64 шестнадцатеричных "
                                           "символа в нижнем регистре)")
     return v
 
 
-def _text_arg(v, what: str, limit: int, *, single_line=False) -> str:
+def text_arg(v, what: str, limit: int, *, single_line=False) -> str:
     if not isinstance(v, str) or not v.strip():
         raise OpError("invalid_argument", f"{what}: ожидалась непустая строка")
     if len(v) > limit:
@@ -89,7 +89,7 @@ def _text_arg(v, what: str, limit: int, *, single_line=False) -> str:
     return v.strip()
 
 
-def _tdir(ctx, task_id: str, *, must_exist=True) -> Path:
+def task_dir(ctx, task_id: str, *, must_exist=True) -> Path:
     check_task_id(task_id)
     d = ctx.vault.resolve_in(ctx.vault.tasks, task_id)
     if must_exist and not d.is_dir():
@@ -97,19 +97,19 @@ def _tdir(ctx, task_id: str, *, must_exist=True) -> Path:
     return d
 
 
-def _task_path(ctx, task_id: str, rel: str, *, must_exist=False) -> Path:
+def task_path(ctx, task_id: str, rel: str, *, must_exist=False) -> Path:
     check_task_id(task_id)
     if not isinstance(rel, str):
         raise OpError("invalid_argument", "relative_path: ожидалась строка")
     return ctx.vault.resolve_in(ctx.vault.tasks, f"{task_id}/{rel}", must_exist=must_exist)
 
 
-def _norm_rel(rel: str) -> str:
+def norm_rel(rel: str) -> str:
     return "/".join(x for x in re.split(r"[\\/]", rel) if x)
 
 
-def _protected_rel(rel: str) -> str | None:
-    parts = _norm_rel(rel).split("/")
+def protected_rel(rel: str) -> str | None:
+    parts = norm_rel(rel).split("/")
     low = [p.lower() for p in parts]
     if low[0] == CALC_DIR:
         return "calc_records пишет только calculation_run"
@@ -120,33 +120,33 @@ def _protected_rel(rel: str) -> str | None:
     return None
 
 
-def _decode(data: bytes, what: str) -> str:
+def decode(data: bytes, what: str) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         raise OpError("unsupported_format", f"{what}: не UTF-8") from None
 
 
-def _load_card(ctx, task_id: str) -> tuple[Path, Card]:
-    d = _tdir(ctx, task_id)
+def load_card(ctx, task_id: str) -> tuple[Path, Card]:
+    d = task_dir(ctx, task_id)
     p = d / CARD_NAME
     if not p.is_file():
         raise OpError("not_found", "карточка задачи не найдена", task_id)
-    return p, Card(_decode(p.read_bytes(), "карточка"))
+    return p, Card(decode(p.read_bytes(), "карточка"))
 
 
-def _check_expected_card(card: Card, expected: str):
-    _sha_arg(expected, "expected_card_sha256")
+def check_expected_card(card: Card, expected: str):
+    sha_arg(expected, "expected_card_sha256")
     if card.sha256 != expected:
         raise OpError("version_conflict", "карточка изменилась",
                       {"card_sha256": card.sha256})
 
 
-def _write_card(p: Path, text: str) -> str:
+def write_card(p: Path, text: str) -> str:
     return atomic_replace(p, text.encode("utf-8"))
 
 
-def _check_working_text(text: str, what: str):
+def check_working_text(text: str, what: str):
     """Рабочий текст карточки не содержит серверных маркеров и разделов."""
     if any(mark in text for mark in MARKS):
         raise OpError("protected_object", f"{what}: серверный маркер недопустим")
@@ -156,7 +156,7 @@ def _check_working_text(text: str, what: str):
             raise OpError("protected_object", f"{what}: раздел «{h}» заполняет сервер", h)
 
 
-def _confirm_view(card: Card, cur: dict | None) -> list[dict]:
+def confirm_view(card: Card, cur: dict | None) -> list[dict]:
     out = []
     content = (cur or {}).get("content_sha256")
     for c in card.confirmations:
@@ -171,7 +171,7 @@ def _confirm_view(card: Card, cur: dict | None) -> list[dict]:
     return out
 
 
-def _accepted(card: Card, content: str) -> list[dict]:
+def accepted(card: Card, content: str) -> list[dict]:
     return [c for c in card.confirmations
             if c.get("kind") == "result" and c.get("content_sha256") == content]
 
@@ -222,8 +222,8 @@ def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation
                     owner_statement=None, spec=None, events=None, pages=None):
     res.plan("запись статуса")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected_card_sha256)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected_card_sha256)
         taskstatus.validate(status, explanation)
         entries = taskstatus.history(card)
         previous = taskstatus.view(entries)
@@ -235,13 +235,13 @@ def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation
             with ctx.wiki_lock():
                 _check_transfer(ctx, task_id, card, spec, events, pages)
         if owner_statement is not None:
-            _text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
+            text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
         elif taskstatus.needs_statement(ctx, task_id, card, previous, status, explanation):
             raise OpError("confirmation_required", "нужны дословные слова владельца: owner_statement")
         updated = taskstatus.append(card, entries, status, explanation, owner_statement)
         if len(updated.text.encode("utf-8")) > MAX_CARD:
             raise OpError("limit_exceeded", f"карточка больше {MAX_CARD} байт")
-        sha = _write_card(p, updated.text)
+        sha = write_card(p, updated.text)
         res.done("запись статуса")
     res.data.update(task_id=task_id, card_sha256=sha, plan_sha256=updated.plan_sha256,
                     note=STATEMENT_NOTE, **taskstatus.view(taskstatus.history(updated)))
@@ -249,20 +249,20 @@ def task_set_status(res, ctx, task_id, expected_card_sha256, status, explanation
 
 def task_list(res, ctx, statuses=None, all_statuses=False, without_status=False,
               title=None, due_only=False, offset=0):
-    taskstatus.list_tasks(res, ctx, _load_card, statuses, all_statuses, without_status,
+    taskstatus.list_tasks(res, ctx, load_card, statuses, all_statuses, without_status,
                           title, due_only, offset)
 
 
 def task_create(res, ctx, title, card, next_step=None):
     explanation = {"next_step": next_step}
     taskstatus.validate(taskstatus.ACTIVE, explanation)
-    title = _text_arg(title, "title", 200, single_line=True)
+    title = text_arg(title, "title", 200, single_line=True)
     if title.startswith("#"):
         raise OpError("invalid_argument", "title: без символов заголовка")
     check_new_text(card, "card")
     if len(card.encode("utf-8")) > MAX_CARD:
         raise OpError("limit_exceeded", f"card: не более {MAX_CARD} байт")
-    _check_working_text(card, "card")
+    check_working_text(card, "card")
     body = card.strip("\n")
     if body.startswith("# "):
         raise OpError("invalid_argument", "card: заголовок первого уровня формирует сервер "
@@ -371,9 +371,9 @@ def task_read(res, ctx, task_id, sections=None, mode=None, section_offset=None,
     ):
         raise OpError("invalid_argument", "section_offset: неотрицательное целое; нужен один "
                       "заголовок в sections и expected_card_sha256")
-    p, card = _load_card(ctx, task_id)
+    p, card = load_card(ctx, task_id)
     if expected_card_sha256 is not None:
-        _check_expected_card(card, expected_card_sha256)
+        check_expected_card(card, expected_card_sha256)
     text = card.text
     res.data.update({"task_id": task_id, "path": ctx.vault.rel(p), "card_sha256": card.sha256,
                      "plan_sha256": card.plan_sha256, "level": card.level,
@@ -422,7 +422,7 @@ def _archive_card(p, card, meta):
     if taskarchive.index(new) != meta:
         raise OpError("invalid_argument", "текст скрывает указатель архива")
     try:
-        _write_card(p, new.text)
+        write_card(p, new.text)
     except OSError as exc:
         raise OpError("outcome_unknown", "проверьте card_sha256 через task_status перед "
                       "повтором", {"expected_new_card_sha256": new.sha256}) from exc
@@ -448,19 +448,19 @@ def _decision_write(res, ctx, task_id, expected, number, formulation, quote, rea
     res.include_empty_steps = True
     step = "запись карточки и решения"
     res.plan(step)
-    line = _text_arg(formulation, "formulation", MAX_CARD, single_line=True)
+    line = text_arg(formulation, "formulation", MAX_CARD, single_line=True)
     if formulation.splitlines() != [formulation] or any(mark in line for mark in MARKS):
         raise OpError("invalid_argument", "нужна одна строка без серверного маркера")
-    _text_arg(quote, "owner_quote", MAX_TASK_FILE)
-    _text_arg(reason, "reason", MAX_TASK_FILE)
+    text_arg(quote, "owner_quote", MAX_TASK_FILE)
+    text_arg(reason, "reason", MAX_TASK_FILE)
     if rejected is not None and (not isinstance(rejected, list) or
                                  any(not isinstance(s, str) or not s.strip() for s in rejected)):
         raise OpError("invalid_argument", "rejected_options: нужен список непустых строк")
     if len(formulation) > 300:
         res.warn("формулировка решения длиннее 300 знаков")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected)
         meta = taskarchive.index(card)
         if not meta:
             raise OpError("invalid_argument", "для прежней схемы используйте task_update")
@@ -504,7 +504,7 @@ def _decision_write(res, ctx, task_id, expected, number, formulation, quote, rea
 
 
 def task_archive_read(res, ctx, task_id, numbers=None, journal_limit=0):
-    _, card = _load_card(ctx, task_id)
+    _, card = load_card(ctx, task_id)
     res.data.update(taskarchive.read(ctx, task_id, card, numbers, journal_limit))
 
 
@@ -530,7 +530,7 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
         append = "append" in ch
         if append and "content" in ch:
             raise OpError("invalid_argument", f"changes[{i}]: выберите append или content")
-        h = _text_arg(ch["section"], f"changes[{i}].section", 200, single_line=True)
+        h = text_arg(ch["section"], f"changes[{i}].section", 200, single_line=True)
         if h.startswith("#"):
             raise OpError("invalid_argument", f"changes[{i}].section: имя без символов #")
         if h in ARCHIVES:
@@ -550,7 +550,7 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
         if append or c is not None:
             where = f"changes[{i}].{field}"
             check_new_text(c, where)
-            _check_working_text(c, where)
+            check_working_text(c, where)
             _, inner = split_sections(c)
             if inner:
                 raise OpError("invalid_argument", f"{where}: вложенные заголовки "
@@ -563,8 +563,8 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
         norm.append((h, c, append))
     res.plan("запись карточки")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected_card_sha256)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected_card_sha256)
         meta = taskarchive.index(card)
         if DECISIONS in seen:
             if meta:
@@ -622,22 +622,22 @@ def task_update(res, ctx, task_id, expected_card_sha256, changes):
             new = _archive_card(p, new, meta)
             sha = new.sha256
         else:
-            sha = _write_card(p, text)
+            sha = write_card(p, text)
         if has_append:
             try:
-                _, saved = _load_card(ctx, task_id)
+                _, saved = load_card(ctx, task_id)
                 if saved.plan_sha256 != card.plan_sha256 or saved.sha256 != new.sha256:
                     raise OpError("operation_incomplete", "сохранённая карточка не прошла сверку")
             except (OSError, OpError) as err:
                 try:
-                    _write_card(p, card.text)
+                    write_card(p, card.text)
                 except OSError as restore_err:
                     raise OpError("outcome_unknown", "не удалось восстановить карточку после "
                                   "ошибки сверки") from restore_err
                 raise OpError("operation_incomplete", "ошибка сверки после append; восстановлена "
                               "исходная карточка") from err
         res.done("запись карточки")
-    stale = [c for c in _confirm_view(new, None) if c.get("kind") == "plan" and not c["current"]]
+    stale = [c for c in confirm_view(new, None) if c.get("kind") == "plan" and not c["current"]]
     res.data.update({"task_id": task_id, "card_sha256": sha, "plan_sha256": new.plan_sha256,
                      "previous_plan_sha256": card.plan_sha256, "applied": applied,
                      "level": new.level})
@@ -654,12 +654,12 @@ def _lvl(s: str) -> int:
 
 
 def task_confirm(res, ctx, task_id, scope, expected_plan_sha256, owner_statement):
-    scope = _text_arg(scope, "scope", 500)
-    stmt = _text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
-    _sha_arg(expected_plan_sha256, "expected_plan_sha256")
+    scope = text_arg(scope, "scope", 500)
+    stmt = text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
+    sha_arg(expected_plan_sha256, "expected_plan_sha256")
     res.plan("запись подтверждения")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
+        p, card = load_card(ctx, task_id)
         if card.plan_sha256 != expected_plan_sha256:
             raise OpError("version_conflict", "содержание плана изменилось",
                           {"plan_sha256": card.plan_sha256})
@@ -668,7 +668,7 @@ def task_confirm(res, ctx, task_id, scope, expected_plan_sha256, owner_statement
                "plan_hash_schema": PLAN_HASH_SCHEMA, "level": card.level,
                "owner_statement": stmt, "recorded_at": utc_now_iso()}
         lst.append(rec)
-        sha = _write_card(p, card.with_server(SEC_CONFIRM, lst))
+        sha = write_card(p, card.with_server(SEC_CONFIRM, lst))
         res.done("запись подтверждения")
     res.data.update({"task_id": task_id, "confirmation": rec, "card_sha256": sha,
                      "note": STATEMENT_NOTE})
@@ -678,7 +678,7 @@ def task_confirm(res, ctx, task_id, scope, expected_plan_sha256, owner_statement
 
 # status
 
-def _calc_list(d: Path) -> list[dict]:
+def calc_list(d: Path) -> list[dict]:
     cd = d / CALC_DIR
     out = []
     if not cd.is_dir():
@@ -717,7 +717,7 @@ def _work_files(d: Path, limit=200) -> tuple[list[dict], bool]:
     return out, False
 
 
-def _handoff_info(d: Path, card: Card, cur: dict | None) -> dict | None:
+def handoff_info(d: Path, card: Card, cur: dict | None) -> dict | None:
     p = d / HANDOFF_NAME
     if not p.is_file():
         return None
@@ -761,13 +761,13 @@ def _task_state(res, ctx, task_id, p, card, *, resume=False):
         cur = None
         if resume and e.code != "not_found":
             res.warn("состояние комплекта не установлено: " + e.message)
-    confirmations = _confirm_view(card, cur)
+    confirmations = confirm_view(card, cur)
     plans = [c for c in confirmations if c.get("kind") == "plan"]
     plan_current = any(c["current"] for c in plans)
     if plans and not plan_current:
         res.warn("подтвердите план заново: прежние подтверждения не актуальны для "
                  "текущего хэша и схемы")
-    data = {"confirmations": confirmations, "handoff": _handoff_info(p.parent, card, cur),
+    data = {"confirmations": confirmations, "handoff": handoff_info(p.parent, card, cur),
             **_status_reviews(res, ctx, task_id)}
     if not resume:
         return data, cur
@@ -794,7 +794,7 @@ def _task_state(res, ctx, task_id, p, card, *, resume=False):
         res.warn("есть проверки или обращения с неизвестным исходом; сначала вызовите "
                  "review_status по review_id")
     data["calculations_needing_status"] = [
-        c for c in _calc_list(p.parent) if c["status"] in ("record_missing", "record_unreadable")
+        c for c in calc_list(p.parent) if c["status"] in ("record_missing", "record_unreadable")
     ]
     if data["calculations_needing_status"]:
         res.warn("есть расчёты без читаемой записи; проверьте их через calculation_read")
@@ -804,7 +804,7 @@ def _task_state(res, ctx, task_id, p, card, *, resume=False):
 def _result_version_state(card, cur) -> dict:
     return {"content_sha256": cur["content_sha256"],
             "working_files_match": cur["actual_content_sha256"] == cur["content_sha256"],
-            "accepted_current_version": bool(_accepted(card, cur["content_sha256"]))}
+            "accepted_current_version": bool(accepted(card, cur["content_sha256"]))}
 
 
 def _resume_result(res, card, cur):
@@ -824,7 +824,7 @@ def _resume_result(res, card, cur):
 
 def task_status(res, ctx, task_id):
     from wikicore.formats.ledger import ingest_states, parse_log
-    p, card = _load_card(ctx, task_id)
+    p, card = load_card(ctx, task_id)
     d = p.parent
     state, cur = _task_state(res, ctx, task_id, p, card)
     entries = taskstatus.history(card)
@@ -852,7 +852,7 @@ def task_status(res, ctx, task_id):
                           "basis_references": len(cur["basis_references"])}
     else:
         data["result"] = None
-    data["calculations"] = _calc_list(d)
+    data["calculations"] = calc_list(d)
     wf, more = _work_files(d)
     data["work_files"] = wf
     if more:
@@ -894,7 +894,7 @@ def _read_text_file(p: Path, data: bytes) -> tuple[str, list[str]]:
 
 
 def task_file_read(res, ctx, task_id, relative_path, range=None, max_chars=None, cursor=None):
-    p = _task_path(ctx, task_id, relative_path, must_exist=True)
+    p = task_path(ctx, task_id, relative_path, must_exist=True)
     if not p.is_file():
         raise OpError("invalid_argument", "путь указывает не на файл")
     data = p.read_bytes()
@@ -910,7 +910,7 @@ def task_file_read(res, ctx, task_id, relative_path, range=None, max_chars=None,
         if start < 1 or end < start:
             raise OpError("invalid_argument", "range: 1 ≤ start_line ≤ end_line")
     if max_chars is not None or cursor is not None:
-        rel = _norm_rel(relative_path)
+        rel = norm_rel(relative_path)
         version = textwindow.read_version("task_file_read", [task_id, rel], data_sha,
                                           range, max_chars)
         selected_end = min(end, len(lines))
@@ -937,7 +937,7 @@ def task_file_read(res, ctx, task_id, relative_path, range=None, max_chars=None,
         chunk.append(ln)
         n += len(ln) + 1
         last = i + 1
-    res.data.update({"task_id": task_id, "relative_path": _norm_rel(relative_path),
+    res.data.update({"task_id": task_id, "relative_path": norm_rel(relative_path),
                      "sha256": data_sha, "total_lines": len(lines),
                      "line_count": len(split_lines(text)), "start_line": start,
                      "end_line": last, "text": "\n".join(chunk)})
@@ -954,7 +954,7 @@ def _rng(a, b):
 
 
 def _check_task_write(rel: str):
-    why = _protected_rel(rel)
+    why = protected_rel(rel)
     if why:
         raise OpError("protected_object", why, rel)
 
@@ -964,24 +964,24 @@ def task_file_create(res, ctx, task_id, relative_path, content):
     data = content.encode("utf-8")
     if len(data) > MAX_TASK_FILE:
         raise OpError("limit_exceeded", f"content: не более {MAX_TASK_FILE} байт")
-    _tdir(ctx, task_id)
-    p = _task_path(ctx, task_id, relative_path)
+    task_dir(ctx, task_id)
+    p = task_path(ctx, task_id, relative_path)
     _check_task_write(relative_path)
     res.plan("создание файла")
     with ctx.task_lock(task_id):
         sha = atomic_create(p, data)
         res.done("создание файла")
-    res.data.update({"task_id": task_id, "relative_path": _norm_rel(relative_path),
+    res.data.update({"task_id": task_id, "relative_path": norm_rel(relative_path),
                      "sha256": sha, "bytes": len(data)})
 
 
 def task_file_replace(res, ctx, task_id, relative_path, expected_sha256, content):
-    _sha_arg(expected_sha256, "expected_sha256")
+    sha_arg(expected_sha256, "expected_sha256")
     check_new_text(content, "content")
     data = content.encode("utf-8")
     if len(data) > MAX_TASK_FILE:
         raise OpError("limit_exceeded", f"content: не более {MAX_TASK_FILE} байт")
-    p = _task_path(ctx, task_id, relative_path, must_exist=True)
+    p = task_path(ctx, task_id, relative_path, must_exist=True)
     _check_task_write(relative_path)
     res.plan("замена файла")
     with ctx.task_lock(task_id):
@@ -992,8 +992,8 @@ def task_file_replace(res, ctx, task_id, relative_path, expected_sha256, content
             raise OpError("invalid_argument", "новое содержимое совпадает с текущим")
         sha = atomic_replace(p, data)
         res.done("замена файла")
-        _, card = _load_card(ctx, task_id)
-    rel = _norm_rel(relative_path)
+        _, card = load_card(ctx, task_id)
+    rel = norm_rel(relative_path)
     res.data.update({"task_id": task_id, "relative_path": rel, "sha256": sha,
                      "previous_sha256": cur})
     warning = _result_file_warning(card, rel)
@@ -1012,14 +1012,14 @@ def _result_file_warning(card: Card, rel: str) -> str | None:
 
 
 def task_file_patch(res, ctx, task_id, relative_path, expected_sha256, replacements):
-    _sha_arg(expected_sha256, "expected_sha256")
-    p = _task_path(ctx, task_id, relative_path, must_exist=True)
+    sha_arg(expected_sha256, "expected_sha256")
+    p = task_path(ctx, task_id, relative_path, must_exist=True)
     _check_task_write(relative_path)
-    rel = _norm_rel(relative_path)
+    rel = norm_rel(relative_path)
     if os.name == "nt":
         # Windows принимает также короткие имена и другой регистр.
         p = p.resolve(strict=True)
-        canonical = p.relative_to(_tdir(ctx, task_id)).as_posix()
+        canonical = p.relative_to(task_dir(ctx, task_id)).as_posix()
         _check_task_write(os.path.normcase(canonical))
     if not p.is_file():
         raise OpError("invalid_argument", "путь указывает не на файл")
@@ -1038,7 +1038,7 @@ def task_file_patch(res, ctx, task_id, relative_path, expected_sha256, replaceme
             raise OpError("limit_exceeded", f"файл больше {MAX_TASK_FILE} байт")
         if data == original:
             raise OpError("invalid_argument", "новое содержимое совпадает с текущим")
-        _, card = _load_card(ctx, task_id)
+        _, card = load_card(ctx, task_id)
         warning = _result_file_warning(card, rel)
         if not warning and os.name == "nt" and canonical != rel:
             warning = _result_file_warning(card, canonical)
@@ -1192,7 +1192,7 @@ def _calc_inputs(ctx, task_id, inputs) -> list:
     for i, it in enumerate(inputs):
         if not isinstance(it, dict) or set(it) != {"path", "expected_sha256"}:
             raise OpError("invalid_argument", f"inputs[{i}]: ровно path, expected_sha256")
-        _sha_arg(it["expected_sha256"], f"inputs[{i}].expected_sha256")
+        sha_arg(it["expected_sha256"], f"inputs[{i}].expected_sha256")
         ip = _input_path(ctx, task_id, it["path"])
         if not ip.is_file():
             raise OpError("invalid_argument", f"inputs[{i}]: не файл")
@@ -1221,11 +1221,11 @@ def _calc_spec_from_args(ctx, task_id, script_path, expected_script_sha256, inpu
     """Новый расчёт: скрипт из рабочих файлов задачи и входы с ожидаемыми хэшами."""
     if not isinstance(script_path, str):
         raise OpError("invalid_argument", "script_path или from_record обязателен")
-    _sha_arg(expected_script_sha256, "expected_script_sha256")
+    sha_arg(expected_script_sha256, "expected_script_sha256")
     if not script_path.lower().endswith(".py"):
         raise OpError("unsupported_format", "исполняются только скрипты .py")
-    sp = _task_path(ctx, task_id, script_path, must_exist=True)
-    if _norm_rel(script_path).split("/")[0] == CALC_DIR:
+    sp = task_path(ctx, task_id, script_path, must_exist=True)
+    if norm_rel(script_path).split("/")[0] == CALC_DIR:
         raise OpError("invalid_argument", "скрипт берётся из рабочих файлов задачи; для "
                       "повтора — from_record")
     script_bytes = sp.read_bytes()
@@ -1265,8 +1265,8 @@ def _prepare_calc_work(work: Path, spec: _CalcSpec, in_meta):
 
 
 def _check_calc_card(ctx, task_id, card_sha256):
-    _, current = _load_card(ctx, task_id)
-    _check_expected_card(current, card_sha256)
+    _, current = load_card(ctx, task_id)
+    check_expected_card(current, card_sha256)
     _check_calc_plan(current)
     return current
 
@@ -1382,7 +1382,7 @@ def calculation_run(res, ctx, task_id, script_path=None, expected_script_sha256=
     py = calc["python"]
     if not Path(py).is_file():
         raise OpError("dependency_unavailable", "интерпретатор расчёта не найден", py)
-    d = _tdir(ctx, task_id)
+    d = task_dir(ctx, task_id)
     if from_record is not None:
         if any(x is not None for x in (script_path, expected_script_sha256, inputs,
                                        parameters, output_names)):
@@ -1396,7 +1396,7 @@ def calculation_run(res, ctx, task_id, script_path=None, expected_script_sha256=
     limit = int(calc.get("output_limit_bytes", 1024 * 1024))
     res.plan("копии скрипта и входов", "исполнение", "запись calc_record")
     with ctx.task_lock(task_id):
-        _, card = _load_card(ctx, task_id)
+        _, card = load_card(ctx, task_id)
         _check_calc_plan(card)
     in_meta = _calc_input_meta(spec.in_items)
     work = Path(tempfile.mkdtemp(prefix="product-agent-calc-"))
@@ -1443,7 +1443,7 @@ def calculation_run(res, ctx, task_id, script_path=None, expected_script_sha256=
 def calculation_read(res, ctx, task_id, calculation_id):
     if not isinstance(calculation_id, str) or not CALC_ID_RE.match(calculation_id):
         raise OpError("invalid_argument", "calculation_id: C-NNN")
-    d = _tdir(ctx, task_id)
+    d = task_dir(ctx, task_id)
     rd = ctx.vault.resolve_in(d, f"{CALC_DIR}/{calculation_id}", must_exist=True)
     rp = rd / "record.json"
     if not rp.is_file():
@@ -1476,13 +1476,13 @@ def calculation_read(res, ctx, task_id, calculation_id):
 
 # результат
 
-def _result_file(ctx, task_id: str, rel, what: str) -> tuple[str, str]:
+def result_file(ctx, task_id: str, rel, what: str) -> tuple[str, str]:
     if not isinstance(rel, str):
         raise OpError("invalid_argument", f"{what}: ожидалось имя файла задачи")
-    p = _task_path(ctx, task_id, rel, must_exist=True)
+    p = task_path(ctx, task_id, rel, must_exist=True)
     if not p.is_file():
         raise OpError("invalid_argument", f"{what}: не файл", rel)
-    n = _norm_rel(rel)
+    n = norm_rel(rel)
     if n in (CARD_NAME, HANDOFF_NAME):
         raise OpError("invalid_argument", f"{what}: карточка и handoff не входят в комплект")
     return n, sha256_bytes(p.read_bytes())
@@ -1572,7 +1572,7 @@ def _check_refs(ctx, task_id: str, d: Path, refs) -> tuple[list, list[str]]:
                 else:
                     actual = sha256_bytes(sp.read_bytes())
                 if "sha256" in r:
-                    _sha_arg(r["sha256"], f"basis_references[{i}].sha256")
+                    sha_arg(r["sha256"], f"basis_references[{i}].sha256")
                     if r["sha256"] != actual:
                         raise OpError("version_conflict", "версия основания изменилась",
                                       {"sha256": actual})
@@ -1580,7 +1580,7 @@ def _check_refs(ctx, task_id: str, d: Path, refs) -> tuple[list, list[str]]:
             except OpError as e:
                 raise OpError(e.code, f"basis_references[{i}]: {e.message}", r["ref"]) from None
         elif r["kind"] == "task_file":
-            n, sh = _result_file(ctx, task_id, r["ref"], f"basis_references[{i}]")
+            n, sh = result_file(ctx, task_id, r["ref"], f"basis_references[{i}]")
             item.update({"ref": n, "sha256": sh})
         elif r["kind"] == "web" and ("page_id" in r or "page_sha256" in r):
             _check_web_page_ref(ctx, r, i, pages)
@@ -1597,7 +1597,7 @@ def _check_result_names(files):
 def _write_result_locked(res, ctx, task_id, p, card, files, refs, warns):
     """Обе операции сверяют байты и записывают весь комплект под блокировкой задачи."""
     for f in files:
-        path = _task_path(ctx, task_id, f["relative_name"])
+        path = task_path(ctx, task_id, f["relative_name"])
         data = path.read_bytes() if path.is_file() else None
         if data is None or sha256_bytes(data) != f["sha256"]:
             raise OpError("version_conflict", "файл комплекта изменился или отсутствует",
@@ -1622,7 +1622,7 @@ def _write_result_locked(res, ctx, task_id, p, card, files, refs, warns):
            "recorded_at": utc_now_iso(), "placements": placements}
     if placements:
         val["placement_sha256"] = old.get("placement_sha256")
-    sha = _write_card(p, card.with_server(SEC_RESULT, val))
+    sha = write_card(p, card.with_server(SEC_RESULT, val))
     res.done("запись состава результата")
     res.data.update({"task_id": task_id, "content_sha256": csha, "files": files,
                      "card_sha256": sha, "basis_references": len(refs)})
@@ -1638,18 +1638,18 @@ def result_update(res, ctx, task_id, expected_card_sha256, primary_file, attachm
         raise OpError("invalid_argument", "basis_references: явный список, допустим []")
     if not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS:
         raise OpError("invalid_argument", f"attachments: список до {MAX_ATTACHMENTS} имён")
-    d = _tdir(ctx, task_id)
+    d = task_dir(ctx, task_id)
     files = []
-    pn, ps = _result_file(ctx, task_id, primary_file, "primary_file")
+    pn, ps = result_file(ctx, task_id, primary_file, "primary_file")
     files.append({"role": "primary", "relative_name": pn, "sha256": ps})
     for i, a in enumerate(attachments):
-        an, ash = _result_file(ctx, task_id, a, f"attachments[{i}]")
+        an, ash = result_file(ctx, task_id, a, f"attachments[{i}]")
         files.append({"role": "attachment", "relative_name": an, "sha256": ash})
     _check_result_names(files)
     res.plan("запись состава результата")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected_card_sha256)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected_card_sha256)
         refs, warns = _check_refs(ctx, task_id, d, basis_references)
         _write_result_locked(res, ctx, task_id, p, card, files, refs, warns)
 
@@ -1658,8 +1658,8 @@ def result_add_attachment(res, ctx, task_id, expected_card_sha256, attachment):
     check_task_id(task_id)
     res.plan("запись состава результата")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected_card_sha256)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected_card_sha256)
         old = card.result
         files = old.get("files")
         if not files:
@@ -1671,7 +1671,7 @@ def result_add_attachment(res, ctx, task_id, expected_card_sha256, attachment):
             raise OpError("version_conflict", "состав не совпадает с версией комплекта", task_id)
         if roles.count("attachment") >= MAX_ATTACHMENTS:
             raise OpError("invalid_argument", f"attachments: список до {MAX_ATTACHMENTS} имён")
-        name, sha = _result_file(ctx, task_id, attachment, "attachment")
+        name, sha = result_file(ctx, task_id, attachment, "attachment")
         files = [*files, {"role": "attachment", "relative_name": name, "sha256": sha}]
         _check_result_names(files)
         if any(f["relative_name"].lower() in (CARD_NAME, HANDOFF_NAME) for f in files):
@@ -1687,8 +1687,8 @@ def result_add_attachment(res, ctx, task_id, expected_card_sha256, attachment):
         _write_result_locked(res, ctx, task_id, p, card, files, refs, warns)
 
 
-def _verified_set(ctx, task_id, card, expected):
-    _sha_arg(expected, "expected_content_sha256")
+def verified_set(ctx, task_id, card, expected):
+    sha_arg(expected, "expected_content_sha256")
     cur = current_result(ctx.vault.root, task_id, card)
     if cur["content_sha256"] != expected:
         raise OpError("version_conflict", "в карточке другая версия комплекта",
@@ -1697,12 +1697,12 @@ def _verified_set(ctx, task_id, card, expected):
 
 
 def result_accept(res, ctx, task_id, expected_content_sha256, scope, owner_statement):
-    scope = _text_arg(scope, "scope", 500)
-    stmt = _text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
+    scope = text_arg(scope, "scope", 500)
+    stmt = text_arg(owner_statement, "owner_statement", MAX_STATEMENT)
     res.plan("запись принятия")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        cur = _verified_set(ctx, task_id, card, expected_content_sha256)
+        p, card = load_card(ctx, task_id)
+        cur = verified_set(ctx, task_id, card, expected_content_sha256)
         if cur["actual_content_sha256"] != cur["content_sha256"]:
             raise OpError("version_conflict", "рабочие файлы комплекта изменились после "
                           "result_update", [f["relative_name"] for f in cur["files"]
@@ -1710,7 +1710,7 @@ def result_accept(res, ctx, task_id, expected_content_sha256, scope, owner_state
         rec = {"kind": "result", "scope": scope, "content_sha256": cur["content_sha256"],
                "level": card.level, "owner_statement": stmt, "recorded_at": utc_now_iso()}
         lst = list(card.confirmations) + [rec]
-        sha = _write_card(p, card.with_server(SEC_CONFIRM, lst))
+        sha = write_card(p, card.with_server(SEC_CONFIRM, lst))
         res.done("запись принятия")
     res.data.update({"task_id": task_id, "acceptance": rec, "card_sha256": sha,
                      "note": STATEMENT_NOTE})
@@ -1724,7 +1724,7 @@ def _publish_target(res, ctx, task_id, i, ds, by_name, seen_f, seen_t) -> dict:
             set(ds) - {"result_file", "raw_path", "expected_target_sha256"}:
         raise OpError("invalid_argument", f"destinations[{i}]: result_file, raw_path, "
                       "expected_target_sha256?")
-    rf = _norm_rel(str(ds["result_file"]))
+    rf = norm_rel(str(ds["result_file"]))
     f = by_name.get(rf)
     if f is None:
         raise OpError("invalid_argument", f"destinations[{i}]: файл не входит в "
@@ -1735,7 +1735,7 @@ def _publish_target(res, ctx, task_id, i, ds, by_name, seen_f, seen_t) -> dict:
     if f["actual_sha256"] != f["sha256"]:
         # рабочая копия могла быть удалена после прежней сверенной публикации
         raise OpError("version_conflict", "рабочая копия отсутствует или изменилась", rf)
-    src = _task_path(ctx, task_id, rf)
+    src = task_path(ctx, task_id, rf)
     tp = ctx.vault.resolve_vault_rel(ds["raw_path"], [ctx.vault.raw])
     rel_t = ctx.vault.rel(tp)
     if rel_t.lower() in seen_t:
@@ -1750,7 +1750,7 @@ def _publish_target(res, ctx, task_id, i, ds, by_name, seen_f, seen_t) -> dict:
             raise OpError("already_exists", "цель существует; замена требует "
                           "expected_target_sha256 и согласования", {"path": rel_t,
                                                                     "sha256": act})
-        _sha_arg(exp, f"destinations[{i}].expected_target_sha256")
+        sha_arg(exp, f"destinations[{i}].expected_target_sha256")
         if act != exp:
             raise OpError("version_conflict", "цель другой версии",
                           {"path": rel_t, "sha256": act})
@@ -1823,7 +1823,7 @@ def _record_placements(res, p, card, done, complete) -> dict:
     if complete:
         val["placement_sha256"] = placement_sha256(placements)
     val["published_at"] = utc_now_iso()
-    _write_card(p, card.with_server(SEC_RESULT, val))
+    write_card(p, card.with_server(SEC_RESULT, val))
     res.done("запись размещения в карточке")
     return val
 
@@ -1850,7 +1850,7 @@ def _remove_working_copies(res, ctx, p, plan, cur) -> tuple[list, list]:
     removed, kept = [], []
     all_verified = all(sha256_bytes(x["target"].read_bytes()) == x["sha256"] for x in plan)
     for x in plan:
-        if not all_verified or _norm_rel(x["result_file"]).split("/")[0] == CALC_DIR or \
+        if not all_verified or norm_rel(x["result_file"]).split("/")[0] == CALC_DIR or \
                 x["src"].suffix.lower() in (".py", ".r", ".sql") or \
                 ctx.vault.rel(x["src"]) in protected or x["result_file"] in protected:
             kept.append(x["result_file"])
@@ -1872,13 +1872,13 @@ def result_publish(res, ctx, task_id, expected_content_sha256, destinations,
         raise OpError("invalid_argument", "destinations: непустой список {result_file, "
                       "raw_path, expected_target_sha256?}")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        cur = _verified_set(ctx, task_id, card, expected_content_sha256)
+        p, card = load_card(ctx, task_id)
+        cur = verified_set(ctx, task_id, card, expected_content_sha256)
         lvl = card.require_level()
         if lvl == "L0":
             res.warn("L0 автоматически не архивируется; публикация выполняется только по "
                      "явной команде владельца")
-        if lvl == "L2" and not _accepted(card, cur["content_sha256"]):
+        if lvl == "L2" and not accepted(card, cur["content_sha256"]):
             raise OpError("confirmation_required", "нужен result_accept владельца для этой "
                           "версии комплекта",
                           {"content_sha256": cur["content_sha256"]})
@@ -1930,8 +1930,8 @@ def result_publish(res, ctx, task_id, expected_content_sha256, destinations,
 
 def result_export(res, ctx, task_id, expected_content_sha256):
     """Сверка комплекта и чтение байтов для транспорта; ничего не пишет."""
-    _, card = _load_card(ctx, task_id)
-    cur = _verified_set(ctx, task_id, card, expected_content_sha256)
+    _, card = load_card(ctx, task_id)
+    cur = verified_set(ctx, task_id, card, expected_content_sha256)
     if cur["actual_content_sha256"] != cur["content_sha256"]:
         raise OpError("version_conflict", "рабочие файлы комплекта отсутствуют или изменились",
                       [f["relative_name"] for f in cur["files"]
@@ -1939,14 +1939,14 @@ def result_export(res, ctx, task_id, expected_content_sha256):
     total = 0
     items = []
     for f in cur["files"]:
-        b = _task_path(ctx, task_id, f["relative_name"]).read_bytes()
+        b = task_path(ctx, task_id, f["relative_name"]).read_bytes()
         total += len(b)
         if total > MAX_EXPORT:
             raise OpError("limit_exceeded", f"комплект больше {MAX_EXPORT} байт")
         mime = mimetypes.guess_type(f["relative_name"])[0] or "application/octet-stream"
         items.append({"role": f["role"], "relative_name": f["relative_name"],
                       "sha256": f["sha256"], "bytes": len(b), "mime_type": mime, "_data": b})
-    if card.level == "L2" and not _accepted(card, cur["content_sha256"]):
+    if card.level == "L2" and not accepted(card, cur["content_sha256"]):
         res.warn("L2: комплект этой версии владельцем не принят")
     res.data.update({"task_id": task_id, "content_sha256": cur["content_sha256"],
                      "files": items,
@@ -1957,18 +1957,18 @@ def result_export(res, ctx, task_id, expected_content_sha256):
 # handoff
 
 def handoff_read(res, ctx, task_id):
-    d = _tdir(ctx, task_id)
+    d = task_dir(ctx, task_id)
     p = d / HANDOFF_NAME
     if not p.is_file():
         raise OpError("not_found", "handoff отсутствует", task_id)
-    _, card = _load_card(ctx, task_id)
+    _, card = load_card(ctx, task_id)
     try:
         cur = current_result(ctx.vault.root, task_id, card)
     except OpError:
         cur = None
     data = p.read_bytes()
-    text = _decode(data, "handoff")
-    info = _handoff_info(d, card, cur)
+    text = decode(data, "handoff")
+    info = handoff_info(d, card, cur)
     header, text = _handoff_body(text, task_id)
     res.data.update({"task_id": task_id, "path": ctx.vault.rel(p), "sha256": sha256_bytes(data),
                      "header": header, "versions_changed_since":
@@ -1998,7 +1998,7 @@ def _handoff_body(text, task_id):
 
 
 def _replace_handoff_section(saved: bytes, task_id: str, section: str, new_text: str) -> str:
-    _, body = _handoff_body(_decode(saved, "handoff"), task_id)
+    _, body = _handoff_body(decode(saved, "handoff"), task_id)
     if re.search(r"\r(?!\n)", body):
         raise OpError("unsupported_format", "разделы handoff должны использовать LF или CRLF")
     lines = split_lines(body)
@@ -2040,7 +2040,7 @@ def handoff_save(res, ctx, task_id, expected_card_sha256, content=None,
         if content is not None or expected_handoff_sha256 is None:
             raise OpError("invalid_argument", "для замены раздела нужны section, new_text и "
                           "expected_handoff_sha256; content исключён")
-        section = _text_arg(section, "section", MAX_HANDOFF, single_line=True)
+        section = text_arg(section, "section", MAX_HANDOFF, single_line=True)
         check_new_text(new_text, "new_text")
         if len(new_text.encode("utf-8")) > MAX_HANDOFF:
             raise OpError("limit_exceeded", f"new_text больше {MAX_HANDOFF} байт")
@@ -2052,15 +2052,15 @@ def handoff_save(res, ctx, task_id, expected_card_sha256, content=None,
         raise OpError("protected_object", "серверный маркер в теле handoff недопустим")
     res.plan("запись handoff")
     with ctx.task_lock(task_id):
-        p, card = _load_card(ctx, task_id)
-        _check_expected_card(card, expected_card_sha256)
+        p, card = load_card(ctx, task_id)
+        check_expected_card(card, expected_card_sha256)
         try:
             cur = current_result(ctx.vault.root, task_id, card)
         except OpError:
             cur = None
         csha = cur["content_sha256"] if cur else None
         if expected_result_sha256 is not None:
-            _sha_arg(expected_result_sha256, "expected_result_sha256")
+            sha_arg(expected_result_sha256, "expected_result_sha256")
             if csha != expected_result_sha256:
                 raise OpError("version_conflict", "комплект результата другой версии",
                               {"content_sha256": csha})
@@ -2074,7 +2074,7 @@ def handoff_save(res, ctx, task_id, expected_card_sha256, content=None,
                 raise OpError("already_exists", "handoff существует; замена по "
                               "expected_handoff_sha256", {"sha256": sha256_bytes(
                                   hp.read_bytes())})
-            _sha_arg(expected_handoff_sha256, "expected_handoff_sha256")
+            sha_arg(expected_handoff_sha256, "expected_handoff_sha256")
             saved = hp.read_bytes()
             act = sha256_bytes(saved)
             if act != expected_handoff_sha256:
@@ -2087,7 +2087,7 @@ def handoff_save(res, ctx, task_id, expected_card_sha256, content=None,
                "card_sha256": card.sha256, "plan_sha256": card.plan_sha256,
                "level": card.level, "content_sha256": csha,
                "placement_sha256": (card.result or {}).get("placement_sha256"),
-               "calculations": [c["calculation_id"] for c in _calc_list(p.parent)],
+               "calculations": [c["calculation_id"] for c in calc_list(p.parent)],
                "note": "версии на момент сохранения; при продолжении читать актуальные "
                        "карточку, результат и проверки"}
         mark = MARKS[1] if exists and MARKS[1].encode() in saved else SERVER_MARK
@@ -2110,16 +2110,16 @@ def _check_transfer(ctx, task_id, card, spec, events, pages):
     if card.level == "L2":
         cur = current_result(ctx.vault.root, task_id, card)
         sha = cur["content_sha256"]
-        if not sha or sha != cur["actual_content_sha256"] or not _accepted(card, sha):
+        if not sha or sha != cur["actual_content_sha256"] or not accepted(card, sha):
             raise OpError("confirmation_required", "Примите текущий комплект L2")
     for item, name in ((spec, "spec.md"), (events, "events.md")):
         if not isinstance(item, dict) or Path(str(item.get("path"))).name != name:
             raise OpError("invalid_argument", f"Передайте путь и sha256 {name}")
-        path, digest = _result_file(ctx, task_id, item["path"], name)
+        path, digest = result_file(ctx, task_id, item["path"], name)
         if digest != item.get("sha256"):
             raise OpError("version_conflict", f"Изменился {name}", path)
         if name == "spec.md" and events is None:
-            if _task_path(ctx, task_id, path).with_name("events.md").exists():
+            if task_path(ctx, task_id, path).with_name("events.md").exists():
                 raise OpError("invalid_argument", "Передайте путь и sha256 events.md")
             break
     if not isinstance(pages, list) or not pages:
