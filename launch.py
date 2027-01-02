@@ -73,6 +73,7 @@ def new_base(root, agent, args):
     shutil.copyfile(cfg / "lint.yaml", root / "workspace/config/lint.yaml")
     write_json(root / "workspace/config/team.json", {"lease_minutes": 60})
     shutil.copyfile(cfg / "base.ignore", root / ".gitignore")
+    shutil.copyfile(cfg / "base-readme.md", root / "README.md")
     (root / ".gitattributes").write_bytes(b"* -text\n")
     wiki = root / "wiki"
     (wiki / "log.md").write_bytes(ledger.LOG_HEADER.encode())
